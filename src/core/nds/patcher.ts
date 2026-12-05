@@ -1,0 +1,819 @@
+// Nintendo DS (Gen 4 & Gen 5) NitroFS parser and legal PID-reroll patcher.
+// Reads only the 512-byte header + arm9.bin (~600 KB) so 512 MB ROMs run in < 50 ms in browser.
+
+import type { AsmLine, AssembledStub } from '../asm/thumb.ts';
+import type { PatchHunk } from '../ips.ts';
+import { computeRerollPlan, type RerollPlan } from '../math.ts';
+import {
+  blzCompress,
+  blzDecompress,
+  blzDecompressInPlace,
+  computeNdsCrc16,
+  findCompStaticEndOffset,
+  isArm9BlzCompressed,
+} from './blz.ts';
+
+const NDS_GAMES: Record<string, { name: string; gen: 4 | 5 }> = {
+  ADA: { name: 'Pokémon Diamant', gen: 4 },
+  APA: { name: 'Pokémon Perle', gen: 4 },
+  CPU: { name: 'Pokémon Platine', gen: 4 },
+  IPK: { name: 'Pokémon HeartGold', gen: 4 },
+  IPG: { name: 'Pokémon SoulSilver', gen: 4 },
+  IRB: { name: 'Pokémon Noir', gen: 5 },
+  IRA: { name: 'Pokémon Blanc', gen: 5 },
+  IRE: { name: 'Pokémon Noir 2', gen: 5 },
+  IRD: { name: 'Pokémon Blanc 2', gen: 5 },
+  IMW: { name: 'Pokémon Boundless Black 2 (Hack G5)', gen: 5 },
+};
+
+const NDS_REGIONS: Record<string, string> = {
+  E: 'US / EN',
+  F: 'FR',
+  D: 'DE',
+  S: 'ES',
+  I: 'IT',
+  J: 'JP',
+  O: 'US / EU',
+};
+
+export interface NdsHeader {
+  title: string;
+  gameCode: string;
+  makerCode: string;
+  version: number;
+  gameName: string | null;
+  gen: 4 | 5 | null;
+  region: string;
+  arm9Offset: number;
+  arm9Entry: number;
+  arm9RamAddr: number;
+  arm9Size: number;
+  sizeBytes: number;
+}
+
+export interface NdsRerollSite {
+  decompOffset: number;
+  compOffset: number; // Offset inside arm9.bin (compressed or uncompressed)
+  romOffset: number;  // Absolute offset in the .nds file
+  opcodeByte: number; // Thumb opcode byte (0x25, 0x26, 0x36)
+  currentImm: number;
+  addBias: number;    // 0 for `mov rX, #N`, 2 for `add r6, #(N-2)` where r6==2
+  label: string;
+}
+
+export type NdsHookMode = 'gen4-official' | 'gen5-official' | 'inplace-counters' | 'unsupported';
+
+export interface NdsOfficialHook {
+  gen: 4 | 5;
+  hookDecompOffset: number; // 4-byte BL site inside arm9Dec
+  caveDecompOffset: number; // 4-byte aligned free cave inside uncompressed [SDK+NINTENDO:
+  caveSize: number;
+  rngAddr: number;          // LCRNG (G4) or Random (G5) RAM address
+  setValueAddr?: number;    // BoxPokemon_SetValue RAM address (G4 only)
+  gSaveDataPtrAddr?: number;     // &gSaveData global pointer in RAM (G4 only)
+  getTrainerInfoAddr?: number;   // SaveData_GetTrainerInfo RAM address (G4 only)
+}
+
+export interface NdsAnalysis {
+  header: NdsHeader;
+  arm9Compressed: boolean;
+  arm9DecompSize: number;
+  mode: NdsHookMode;
+  isShinyOffset: number | null;
+  officialHook: NdsOfficialHook | null;
+  rerollSites: NdsRerollSite[];
+  readyToPatch: boolean;
+  warnings: string[];
+}
+
+export interface NdsPatchResult {
+  hunks: PatchHunk[];
+  stub: AssembledStub;
+  plan: RerollPlan;
+}
+
+function readAscii(bytes: Uint8Array, start: number, len: number): string {
+  let out = '';
+  for (let i = start; i < start + len && i < bytes.length; i++) {
+    const c = bytes[i];
+    if (c === 0) break;
+    if (c >= 0x20 && c <= 0x7e) out += String.fromCharCode(c);
+  }
+  return out.trim();
+}
+
+export function parseNdsHeader(headerBytes: Uint8Array, totalRomSize: number): NdsHeader {
+  if (headerBytes.length < 0x160) {
+    throw new Error('En-tête NDS trop court.');
+  }
+  const view = new DataView(headerBytes.buffer, headerBytes.byteOffset, headerBytes.byteLength);
+  const title = readAscii(headerBytes, 0x00, 12);
+  const gameCode = readAscii(headerBytes, 0x0c, 4);
+  const makerCode = readAscii(headerBytes, 0x10, 2);
+  const version = headerBytes[0x1e];
+  const arm9Offset = view.getUint32(0x20, true);
+  const arm9Entry = view.getUint32(0x24, true);
+  const arm9RamAddr = view.getUint32(0x28, true);
+  const arm9Size = view.getUint32(0x2c, true);
+
+  if (arm9Offset === 0 || arm9Size === 0 || arm9Offset + arm9Size > totalRomSize) {
+    throw new Error('En-tête NDS invalide (offsets ARM9 incohérents).');
+  }
+
+  const info = NDS_GAMES[gameCode.slice(0, 3)] ?? null;
+  const regionCode = gameCode.slice(3, 4);
+
+  return {
+    title,
+    gameCode,
+    makerCode,
+    version,
+    gameName: info?.name ?? null,
+    gen: info?.gen ?? null,
+    region: NDS_REGIONS[regionCode] ?? regionCode,
+    arm9Offset,
+    arm9Entry,
+    arm9RamAddr,
+    arm9Size,
+    sizeBytes: totalRomSize,
+  };
+}
+
+// Locate vanilla isShiny(tid_sid, pid):
+// Gen 5: `cmp r0, #8; bcs +2; mov r0, #1; bx lr; mov r0, #0; bx lr`
+// Gen 4: `cmp r0, #8; bcs +2; mov r0, #1; b +2; mov r0, #0; lsl r0, #24; lsr r0, #24; bx lr`
+function findIsShinyOffset(arm9Dec: Uint8Array): number | null {
+  const sigs = [
+    [0x08, 0x28, 0x01, 0xd2, 0x01, 0x20, 0x70, 0x47, 0x00, 0x20, 0x70, 0x47],
+    [0x08, 0x28, 0x01, 0xd2, 0x01, 0x20, 0x00, 0xe0, 0x00, 0x20, 0x00, 0x06, 0x00, 0x0e, 0x70, 0x47],
+  ];
+  for (const sig of sigs) {
+    for (let off = 0; off <= arm9Dec.length - sig.length; off += 2) {
+      let ok = true;
+      for (let i = 0; i < sig.length; i++) {
+        if (arm9Dec[off + i] !== sig[i]) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return off;
+    }
+  }
+  return null;
+}
+
+function decodeThumbBlTarget(buf: Uint8Array, off: number, baseAddr: number): number | null {
+  if (off < 0 || off + 4 > buf.length) return null;
+  const ins1 = buf[off] | (buf[off + 1] << 8);
+  const ins2 = buf[off + 2] | (buf[off + 3] << 8);
+  if ((ins1 & 0xf800) !== 0xf000 || (ins2 & 0xf800) !== 0xf800) return null;
+  let imm = ((ins1 & 0x7ff) << 12) | ((ins2 & 0x7ff) << 1);
+  if (imm & 0x400000) imm -= 0x800000;
+  return (baseAddr + off + 4 + imm) >>> 0;
+}
+
+function encodeThumbBl(fromOff: number, toOff: number): Uint8Array {
+  const rel = toOff - (fromOff + 4);
+  if (rel < -0x400000 || rel > 0x3ffffe || (rel & 1) !== 0) {
+    throw new Error(`Branche Thumb BL hors portée (rel=${rel}).`);
+  }
+  const hi = 0xf000 | ((rel >>> 12) & 0x7ff);
+  const lo = 0xf800 | ((rel >>> 1) & 0x7ff);
+  return new Uint8Array([hi & 0xff, (hi >>> 8) & 0xff, lo & 0xff, (lo >>> 8) & 0xff]);
+}
+
+// Locate NitroSDK static Lotcheck version strings (`[SDK+NINTENDO:...`) in uncompressed prefix (< 0x4000)
+function findSdkStringCave(arm9Dec: Uint8Array, minBytes: number): { offset: number; size: number } | null {
+  const needle = '[SDK+NINTENDO:';
+  const limit = Math.min(arm9Dec.length - needle.length, 0x3e00);
+  for (let off = 0x800; off < limit; off++) {
+    let ok = true;
+    for (let i = 0; i < needle.length; i++) {
+      if (arm9Dec[off + i] !== needle.charCodeAt(i)) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) continue;
+    let end = off;
+    while (end < 0x3f00 && end < arm9Dec.length && (arm9Dec[end] === 0 || (arm9Dec[end] >= 0x20 && arm9Dec[end] <= 0x7e))) {
+      end++;
+    }
+    const alignedStart = (off + 3) & ~3;
+    const size = end - alignedStart;
+    if (size >= minBytes) return { offset: alignedStart, size };
+  }
+  return null;
+}
+
+// Locate Gen 4 SaveData_GetTrainerInfo + &gSaveData (DPPl / HGSS)
+function findGen4SaveDataInfo(
+  arm9Dec: Uint8Array,
+  ramAddr: number
+): { gSaveDataPtrAddr: number; getTrainerInfoAddr: number } | null {
+  const view = new DataView(arm9Dec.buffer, arm9Dec.byteOffset, arm9Dec.byteLength);
+  // SaveData_GetTrainerInfo: `push {r3, lr}; mov r1, #1; bl SaveData_GetSubstruct; add r0, #4; pop {r3, pc}`
+  for (let off = 0x4000; off <= arm9Dec.length - 12; off += 2) {
+    if (
+      arm9Dec[off] === 0x08 && arm9Dec[off + 1] === 0xb5 &&
+      arm9Dec[off + 2] === 0x01 && arm9Dec[off + 3] === 0x21 &&
+      arm9Dec[off + 8] === 0x00 && arm9Dec[off + 9] === 0x1d &&
+      arm9Dec[off + 10] === 0x08 && arm9Dec[off + 11] === 0xbd
+    ) {
+      const getSubAddr = decodeThumbBlTarget(arm9Dec, off + 4, ramAddr);
+      if (getSubAddr === null) continue;
+      const getSubOff = getSubAddr - ramAddr;
+      // SaveData_Ptr() sits immediately before SaveData_GetSubstruct (-0x18), with `&gSaveData` at -0x4
+      if (
+        getSubOff >= 0x18 &&
+        arm9Dec[getSubOff - 0x18] === 0x08 &&
+        arm9Dec[getSubOff - 0x17] === 0xb5 &&
+        arm9Dec[getSubOff - 0x16] === 0x04 &&
+        arm9Dec[getSubOff - 0x15] === 0x48
+      ) {
+        const gSaveDataPtrAddr = view.getUint32(getSubOff - 4, true);
+        return {
+          gSaveDataPtrAddr,
+          getTrainerInfoAddr: (ramAddr + off) >>> 0,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+// Gen 4 (DPPl / HGSS): BoxPokemon_InitWith PID setup right before `bl BoxPokemon_SetValue`
+function findGen4OfficialHook(arm9Dec: Uint8Array, ramAddr: number): NdsOfficialHook | null {
+  // 0c 98 00 28 07 d1 [bl LCRNG] 04 1c [bl LCRNG] 00 04 20 43 0d 90 28 1c 00 21 0d aa [bl SetValue]
+  for (let off = 0x4000; off <= arm9Dec.length - 32; off += 2) {
+    if (
+      arm9Dec[off] === 0x0c && arm9Dec[off + 1] === 0x98 &&
+      arm9Dec[off + 2] === 0x00 && arm9Dec[off + 3] === 0x28 &&
+      arm9Dec[off + 4] === 0x07 && arm9Dec[off + 5] === 0xd1 &&
+      arm9Dec[off + 10] === 0x04 && arm9Dec[off + 11] === 0x1c &&
+      arm9Dec[off + 16] === 0x00 && arm9Dec[off + 17] === 0x04 &&
+      arm9Dec[off + 18] === 0x20 && arm9Dec[off + 19] === 0x43 &&
+      arm9Dec[off + 20] === 0x0d && arm9Dec[off + 21] === 0x90 &&
+      arm9Dec[off + 22] === 0x28 && arm9Dec[off + 23] === 0x1c &&
+      arm9Dec[off + 24] === 0x00 && arm9Dec[off + 25] === 0x21 &&
+      arm9Dec[off + 26] === 0x0d && arm9Dec[off + 27] === 0xaa
+    ) {
+      const lcrng1 = decodeThumbBlTarget(arm9Dec, off + 6, ramAddr);
+      const lcrng2 = decodeThumbBlTarget(arm9Dec, off + 12, ramAddr);
+      const setVal = decodeThumbBlTarget(arm9Dec, off + 28, ramAddr);
+      if (lcrng1 !== null && lcrng1 === lcrng2 && setVal !== null) {
+        const cave = findSdkStringCave(arm9Dec, 116);
+        const saveInfo = findGen4SaveDataInfo(arm9Dec, ramAddr);
+        if (!cave || !saveInfo) return null;
+        return {
+          gen: 4,
+          hookDecompOffset: off + 28,
+          caveDecompOffset: cave.offset,
+          caveSize: cave.size,
+          rngAddr: lcrng1,
+          setValueAddr: setVal,
+          gSaveDataPtrAddr: saveInfo.gSaveDataPtrAddr,
+          getTrainerInfoAddr: saveInfo.getTrainerInfoAddr,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+// Gen 5 (BW1 / BW2): CalcPID ability-bit finalize + `mov r0, r4; pop {r3-r7, pc}`
+function findGen5OfficialHook(arm9Dec: Uint8Array, ramAddr: number): NdsOfficialHook | null {
+  const tail = [
+    0x01, 0x20, 0x06, 0x99, 0x00, 0x04, 0x22, 0x1c, 0x02, 0x40,
+    0x09, 0x04, 0x8a, 0x42, 0x00, 0xd0, 0x44, 0x40, 0x20, 0x1c, 0xf8, 0xbd,
+  ];
+  for (let off = 0x4000; off <= arm9Dec.length - tail.length; off += 2) {
+    let ok = true;
+    for (let i = 0; i < tail.length; i++) {
+      if (arm9Dec[off + i] !== tail[i]) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) continue;
+    const hookOff = off + 18; // `mov r0, r4; pop {r3-r7, pc}` (4 bytes)
+    // Extract Random(0) from CalcPID's `mov r0, #0; bl Random` at hookOff - 0xb0
+    const randBlOff = hookOff - 0xb0;
+    if (randBlOff < 2 || arm9Dec[randBlOff - 2] !== 0x00 || arm9Dec[randBlOff - 1] !== 0x20) continue;
+    const randAddr = decodeThumbBlTarget(arm9Dec, randBlOff, ramAddr);
+    if (randAddr === null) continue;
+    const cave = findSdkStringCave(arm9Dec, 88);
+    if (!cave) return null;
+    return {
+      gen: 5,
+      hookDecompOffset: hookOff,
+      caveDecompOffset: cave.offset,
+      caveSize: cave.size,
+      rngAddr: randAddr,
+    };
+  }
+  return null;
+}
+
+// Detect existing Swan/CTRMap legal PID reroll loops in ARM9 autoload (e.g. Boundless Black 2)
+function findExistingRerollCounters(
+  arm9Dec: Uint8Array
+): { decompOffset: number; opcodeByte: number; currentImm: number; addBias: number; label: string }[] {
+  const found: { decompOffset: number; opcodeByte: number; currentImm: number; addBias: number; label: string }[] = [];
+
+  // Pattern 1: `cmp r3, #2; bne +0x28; mov r6, #N; mov r1, r4; mov r0, r5` -> 02 2b 14 d1 ?? 26 21 00 28 00
+  for (let off = 0; off <= arm9Dec.length - 10; off += 2) {
+    if (
+      arm9Dec[off] === 0x02 &&
+      arm9Dec[off + 1] === 0x2b &&
+      arm9Dec[off + 2] === 0x14 &&
+      arm9Dec[off + 3] === 0xd1 &&
+      arm9Dec[off + 5] === 0x26 &&
+      arm9Dec[off + 6] === 0x21 &&
+      arm9Dec[off + 7] === 0x00 &&
+      arm9Dec[off + 8] === 0x28 &&
+      arm9Dec[off + 9] === 0x00
+    ) {
+      found.push({
+        decompOffset: off + 4,
+        opcodeByte: 0x26,
+        currentImm: arm9Dec[off + 4],
+        addBias: 0,
+        label: 'Routine PID #1 (mov r6, #N)',
+      });
+    }
+  }
+
+  // Pattern 2: `lsr r3, r5, #16; eor r3, r5; str r3, [sp, #0x14]; add r6, #(N-2)` -> 2b 0c 6b 40 05 93 ?? 36
+  for (let off = 0; off <= arm9Dec.length - 8; off += 2) {
+    if (
+      arm9Dec[off] === 0x2b &&
+      arm9Dec[off + 1] === 0x0c &&
+      arm9Dec[off + 2] === 0x6b &&
+      arm9Dec[off + 3] === 0x40 &&
+      arm9Dec[off + 4] === 0x05 &&
+      arm9Dec[off + 5] === 0x93 &&
+      arm9Dec[off + 7] === 0x36
+    ) {
+      found.push({
+        decompOffset: off + 6,
+        opcodeByte: 0x36,
+        currentImm: arm9Dec[off + 6],
+        addBias: 2,
+        label: 'Routine PID #2 (add r6, #(N-2))',
+      });
+    }
+  }
+
+  // Pattern 3: `mov r5, #N; b -10` right before Random/isShiny pointers -> ?? 25 f6 e7
+  for (let off = 0; off <= arm9Dec.length - 4; off += 2) {
+    if (
+      arm9Dec[off + 1] === 0x25 &&
+      arm9Dec[off + 2] === 0xf6 &&
+      arm9Dec[off + 3] === 0xe7
+    ) {
+      found.push({
+        decompOffset: off,
+        opcodeByte: 0x25,
+        currentImm: arm9Dec[off],
+        addBias: 0,
+        label: 'Routine PID #3 (mov r5, #N)',
+      });
+    }
+  }
+
+  return found;
+}
+
+function assembleGen4Stub(hook: NdsOfficialHook, extraRolls: number): AssembledStub {
+  if (
+    hook.setValueAddr === undefined ||
+    hook.gSaveDataPtrAddr === undefined ||
+    hook.getTrainerInfoAddr === undefined
+  ) {
+    throw new Error('Symboles Gen 4 (SetValue / SaveData) manquants.');
+  }
+  const base = hook.caveDecompOffset;
+  const bytes = new Uint8Array(116);
+  const view = new DataView(bytes.buffer);
+  const lines: AsmLine[] = [];
+
+  const emit16 = (off: number, hw: number, mnemonic: string, comment?: string) => {
+    view.setUint16(off, hw, true);
+    lines.push({
+      offset: base + off,
+      hex: `${(hw & 0xff).toString(16).padStart(2, '0')} ${(hw >>> 8).toString(16).padStart(2, '0')}`,
+      mnemonic,
+      comment,
+    });
+  };
+  const emit32 = (off: number, w: number, mnemonic: string, comment?: string) => {
+    view.setUint32(off, w >>> 0, true);
+    const b = bytes.subarray(off, off + 4);
+    lines.push({
+      offset: base + off,
+      hex: Array.from(b, (x) => x.toString(16).padStart(2, '0')).join(' '),
+      mnemonic,
+      comment,
+    });
+  };
+
+  emit16(0x00, 0xb5f7, 'push {r0-r2, r4-r7, lr}', 'Sauvegarde contexte BoxPokemon_InitWith');
+  emit16(0x02, 0x6853, 'ldr r3, [r2, #4]', 'otIdType (0=wild/starter, 1=preset, 2=PNJ)');
+  emit16(0x04, 0x2b02, 'cmp r3, #2');
+  emit16(0x06, 0xd026, 'beq .done', 'Ignore dresseurs PNJ');
+  emit16(0x08, 0x2b01, 'cmp r3, #1');
+  emit16(0x0a, 0xd102, 'bne .from_save', 'otIdType == 0 -> lit TID|SID depuis SaveData');
+  emit16(0x0c, 0x6895, 'ldr r5, [r2, #8]', 'OTID fourni en argument');
+  emit16(0x0e, 0x2d00, 'cmp r5, #0');
+  emit16(0x10, 0xd108, 'bne .have_otid');
+  // .from_save (0x12):
+  emit16(0x12, 0x4816, 'ldr r0, [pc, #0x58]', `gSaveData = 0x${hook.gSaveDataPtrAddr.toString(16)}`);
+  emit16(0x14, 0x6800, 'ldr r0, [r0, #0]');
+  emit16(0x16, 0x2800, 'cmp r0, #0');
+  emit16(0x18, 0xd01d, 'beq .done', 'Ignore si aucune sauvegarde chargée');
+  emit16(0x1a, 0x4915, 'ldr r1, [pc, #0x54]', `GetTrainerInfo = 0x${hook.getTrainerInfoAddr.toString(16)}`);
+  emit16(0x1c, 0x4788, 'blx r1', 'r0 = TrainerInfo*');
+  emit16(0x1e, 0x6905, 'ldr r5, [r0, #0x10]', 'r5 = TID | (SID << 16) du joueur');
+  emit16(0x20, 0x9a02, 'ldr r2, [sp, #8]', 'Recharge &pid');
+  emit16(0x22, 0x46c0, 'nop');
+  // .have_otid (0x24):
+  emit16(0x24, 0x0c28, 'lsr r0, r5, #16');
+  emit16(0x26, 0x4045, 'eor r5, r0');
+  emit16(0x28, 0x042d, 'lsl r5, r5, #16');
+  emit16(0x2a, 0x0c2d, 'lsr r5, r5, #16', 'r5 = (TID ^ SID) & 0xFFFF');
+  emit16(0x2c, 0x6814, 'ldr r4, [r2, #0]', 'PID initial');
+  emit16(0x2e, 0x4e0c, 'ldr r6, [pc, #0x30]', `extraRolls = ${extraRolls}`);
+  emit16(0x30, 0x4f0c, 'ldr r7, [pc, #0x30]', `LCRNG = 0x${hook.rngAddr.toString(16)}`);
+  // .loop (0x32):
+  emit16(0x32, 0x0c20, 'lsr r0, r4, #16', '.loop: test shiny vanilla (< 8)');
+  emit16(0x34, 0x4060, 'eor r0, r4');
+  emit16(0x36, 0x4068, 'eor r0, r5');
+  emit16(0x38, 0x0400, 'lsl r0, r0, #16');
+  emit16(0x3a, 0x0c00, 'lsr r0, r0, #16');
+  emit16(0x3c, 0x2808, 'cmp r0, #8', 'Seuil shiny 100% légal');
+  emit16(0x3e, 0xd308, 'bcc .store');
+  emit16(0x40, 0x2e00, 'cmp r6, #0');
+  emit16(0x42, 0xd006, 'beq .store');
+  emit16(0x44, 0x3e01, 'sub r6, #1');
+  emit16(0x46, 0x47b8, 'blx r7', 'LCRNG() -> PID_lo');
+  emit16(0x48, 0x1c04, 'mov r4, r0');
+  emit16(0x4a, 0x47b8, 'blx r7', 'LCRNG() -> PID_hi');
+  emit16(0x4c, 0x0400, 'lsl r0, r0, #16');
+  emit16(0x4e, 0x4304, 'orr r4, r0', 'Nouveau PID 32-bit');
+  emit16(0x50, 0xe7ef, 'b .loop');
+  // .store (0x52):
+  emit16(0x52, 0x9a02, 'ldr r2, [sp, #8]', '.store: recharge &pid');
+  emit16(0x54, 0x6014, 'str r4, [r2, #0]');
+  // .done (0x56):
+  emit16(0x56, 0xbcf7, 'pop {r0-r2, r4-r7}', '.done: restaure registres');
+  emit16(0x58, 0x4b03, 'ldr r3, [pc, #0x0c]', `SetValue = 0x${hook.setValueAddr.toString(16)}`);
+  emit16(0x5a, 0x4798, 'blx r3', 'BoxPokemon_SetValue(mon, PID, &pid)');
+  emit16(0x5c, 0xbd00, 'pop {pc}');
+  emit16(0x5e, 0x46c0, 'nop', 'Alignement pool 32-bit');
+  emit32(0x60, extraRolls, `.word 0x${(extraRolls >>> 0).toString(16)}`);
+  emit32(0x64, (hook.rngAddr | 1) >>> 0, `.word 0x${((hook.rngAddr | 1) >>> 0).toString(16)}`, 'LCRNG | 1');
+  emit32(0x68, (hook.setValueAddr | 1) >>> 0, `.word 0x${((hook.setValueAddr | 1) >>> 0).toString(16)}`, 'SetValue | 1');
+  emit32(0x6c, hook.gSaveDataPtrAddr >>> 0, `.word 0x${(hook.gSaveDataPtrAddr >>> 0).toString(16)}`, '&gSaveData');
+  emit32(0x70, (hook.getTrainerInfoAddr | 1) >>> 0, `.word 0x${((hook.getTrainerInfoAddr | 1) >>> 0).toString(16)}`, 'GetTrainerInfo | 1');
+
+  return { bytes, lines };
+}
+
+function assembleGen5Stub(hook: NdsOfficialHook, extraRolls: number): AssembledStub {
+  const base = hook.caveDecompOffset;
+  const bytes = new Uint8Array(88);
+  const view = new DataView(bytes.buffer);
+  const lines: AsmLine[] = [];
+
+  const emit16 = (off: number, hw: number, mnemonic: string, comment?: string) => {
+    view.setUint16(off, hw, true);
+    lines.push({
+      offset: base + off,
+      hex: `${(hw & 0xff).toString(16).padStart(2, '0')} ${(hw >>> 8).toString(16).padStart(2, '0')}`,
+      mnemonic,
+      comment,
+    });
+  };
+  const emit32 = (off: number, w: number, mnemonic: string, comment?: string) => {
+    view.setUint32(off, w >>> 0, true);
+    const b = bytes.subarray(off, off + 4);
+    lines.push({
+      offset: base + off,
+      hex: Array.from(b, (x) => x.toString(16).padStart(2, '0')).join(' '),
+      mnemonic,
+      comment,
+    });
+  };
+
+  emit16(0x00, 0x9807, 'ldr r0, [sp, #0x1c]', 'shinyMode (2 = normal)');
+  emit16(0x02, 0x2802, 'cmp r0, #2');
+  emit16(0x04, 0xd121, 'bne .ret', 'Respecte shiny-lock (0) et forcé (1)');
+  emit16(0x06, 0x0c30, 'lsr r0, r6, #16');
+  emit16(0x08, 0x4046, 'eor r6, r0');
+  emit16(0x0a, 0x0436, 'lsl r6, r6, #16');
+  emit16(0x0c, 0x0c36, 'lsr r6, r6, #16', 'r6 = (TID ^ SID) & 0xFFFF');
+  emit16(0x0e, 0x25ff, 'mov r5, #0xff');
+  emit16(0x10, 0x4025, 'and r5, r4', 'r5 = octet genre (bits 0..7)');
+  emit16(0x12, 0x4f0f, 'ldr r7, [pc, #0x3c]', `extraRolls = ${extraRolls}`);
+  // .loop (0x14):
+  emit16(0x14, 0x0c20, 'lsr r0, r4, #16', '.loop: test shiny vanilla (< 8)');
+  emit16(0x16, 0x4060, 'eor r0, r4');
+  emit16(0x18, 0x4070, 'eor r0, r6');
+  emit16(0x1a, 0x0400, 'lsl r0, r0, #16');
+  emit16(0x1c, 0x0c00, 'lsr r0, r0, #16');
+  emit16(0x1e, 0x2808, 'cmp r0, #8', 'Seuil shiny 100% légal');
+  emit16(0x20, 0xd313, 'bcc .ret');
+  emit16(0x22, 0x2f00, 'cmp r7, #0');
+  emit16(0x24, 0xd011, 'beq .ret');
+  emit16(0x26, 0x3f01, 'sub r7, #1');
+  emit16(0x28, 0x2000, 'mov r0, #0');
+  emit16(0x2a, 0x490a, 'ldr r1, [pc, #0x28]', `Random = 0x${hook.rngAddr.toString(16)}`);
+  emit16(0x2c, 0x4788, 'blx r1', 'Random(0) -> 32-bit');
+  emit16(0x2e, 0x21ff, 'mov r1, #0xff');
+  emit16(0x30, 0x4388, 'bic r0, r1');
+  emit16(0x32, 0x4328, 'orr r0, r5', 'Préserve genre légal');
+  emit16(0x34, 0x1c04, 'mov r4, r0');
+  emit16(0x36, 0x2001, 'mov r0, #1');
+  emit16(0x38, 0x0400, 'lsl r0, r0, #16', 'Masque talent (bit 16)');
+  emit16(0x3a, 0x9906, 'ldr r1, [sp, #0x18]');
+  emit16(0x3c, 0x0409, 'lsl r1, r1, #16');
+  emit16(0x3e, 0x1c22, 'mov r2, r4');
+  emit16(0x40, 0x4002, 'and r2, r0');
+  emit16(0x42, 0x428a, 'cmp r2, r1');
+  emit16(0x44, 0xd0e6, 'beq .loop');
+  emit16(0x46, 0x4044, 'eor r4, r0', 'Préserve slot talent');
+  emit16(0x48, 0xe7e4, 'b .loop');
+  // .ret (0x4a):
+  emit16(0x4a, 0x1c20, 'mov r0, r4', '.ret: retourne PID');
+  emit16(0x4c, 0xbdf8, 'pop {r3-r7, pc}');
+  emit16(0x4e, 0x46c0, 'nop', 'Alignement pool 32-bit');
+  emit32(0x50, extraRolls, `.word 0x${(extraRolls >>> 0).toString(16)}`);
+  emit32(0x54, (hook.rngAddr | 1) >>> 0, `.word 0x${((hook.rngAddr | 1) >>> 0).toString(16)}`, 'Random | 1');
+
+  return { bytes, lines };
+}
+
+export function analyzeNdsArm9(header: NdsHeader, arm9Raw: Uint8Array): NdsAnalysis {
+  const warnings: string[] = [];
+  const arm9Compressed = isArm9BlzCompressed(arm9Raw, header.arm9RamAddr);
+
+  const firstPass = arm9Compressed ? blzDecompress(arm9Raw) : null;
+  const arm9Dec = firstPass ? firstPass.data : arm9Raw;
+
+  const isShinyOffset = findIsShinyOffset(arm9Dec);
+  const rawSites = findExistingRerollCounters(arm9Dec);
+
+  let rerollSites: NdsRerollSite[] = [];
+  if (rawSites.length > 0) {
+    if (arm9Compressed) {
+      const tracked = new Set(rawSites.map((s) => s.decompOffset));
+      const mapped = blzDecompress(arm9Raw, tracked);
+      for (const s of rawSites) {
+        const compOff = mapped.literalMap.get(s.decompOffset);
+        if (compOff !== undefined && !mapped.referenced.has(s.decompOffset)) {
+          rerollSites.push({
+            ...s,
+            compOffset: compOff,
+            romOffset: header.arm9Offset + compOff,
+          });
+        } else {
+          warnings.push(`Compteur 0x${s.decompOffset.toString(16)} compressé par référence BLZ.`);
+        }
+      }
+    } else {
+      rerollSites = rawSites.map((s) => ({
+        ...s,
+        compOffset: s.decompOffset,
+        romOffset: header.arm9Offset + s.decompOffset,
+      }));
+    }
+    return {
+      header,
+      arm9Compressed,
+      arm9DecompSize: arm9Dec.length,
+      mode: 'inplace-counters',
+      isShinyOffset,
+      officialHook: null,
+      rerollSites,
+      readyToPatch: rerollSites.length > 0 && warnings.length === 0,
+      warnings,
+    };
+  }
+
+  // Official Gen 4 (DPPl/HGSS) or Gen 5 (BW1/BW2) detection by ASM signature
+  const officialHook =
+    findGen4OfficialHook(arm9Dec, header.arm9RamAddr) ??
+    findGen5OfficialHook(arm9Dec, header.arm9RamAddr);
+
+  if (officialHook) {
+    return {
+      header,
+      arm9Compressed,
+      arm9DecompSize: arm9Dec.length,
+      mode: officialHook.gen === 4 ? 'gen4-official' : 'gen5-official',
+      isShinyOffset,
+      officialHook,
+      rerollSites: [],
+      readyToPatch: true,
+      warnings,
+    };
+  }
+
+  warnings.push(
+    `Routine PID non reconnue sur ${header.gameName ?? header.gameCode} (ARM9 ${arm9Compressed ? 'BLZ' : 'non compressé'}).`
+  );
+  return {
+    header,
+    arm9Compressed,
+    arm9DecompSize: arm9Dec.length,
+    mode: 'unsupported',
+    isShinyOffset,
+    officialHook: null,
+    rerollSites: [],
+    readyToPatch: false,
+    warnings,
+  };
+}
+
+export function patchNdsArm9(
+  headerBytes: Uint8Array,
+  arm9Raw: Uint8Array,
+  analysis: NdsAnalysis,
+  targetDenominator: number
+): NdsPatchResult {
+  if (analysis.mode === 'inplace-counters') {
+    return patchNdsArm9InPlace(arm9Raw, analysis, targetDenominator);
+  }
+  if (!analysis.readyToPatch || !analysis.officialHook) {
+    throw new Error('ROM NDS non prête pour le patch.');
+  }
+
+  const hook = analysis.officialHook;
+  const plan = computeRerollPlan(targetDenominator, 8192);
+  const stub =
+    hook.gen === 4
+      ? assembleGen4Stub(hook, plan.extraRolls)
+      : assembleGen5Stub(hook, plan.extraRolls);
+
+  const arm9Dec = analysis.arm9Compressed ? blzDecompress(arm9Raw).data : new Uint8Array(arm9Raw);
+  const patchedDec = new Uint8Array(arm9Dec);
+
+  const blBytes = encodeThumbBl(hook.hookDecompOffset, hook.caveDecompOffset);
+  const hookBefore = arm9Dec.slice(hook.hookDecompOffset, hook.hookDecompOffset + 4);
+  const caveBefore = arm9Dec.slice(hook.caveDecompOffset, hook.caveDecompOffset + stub.bytes.length);
+
+  patchedDec.set(blBytes, hook.hookDecompOffset);
+  patchedDec.set(stub.bytes, hook.caveDecompOffset);
+
+  if (!analysis.arm9Compressed) {
+    // Uncompressed ARM9 (e.g. Platine): patch directly in-place inside arm9.bin
+    const hunks: PatchHunk[] = [
+      {
+        offset: analysis.header.arm9Offset + hook.caveDecompOffset,
+        label: `Routine Thumb G${hook.gen} (relance PID légale, ${stub.bytes.length} o)`,
+        before: caveBefore,
+        after: stub.bytes,
+      },
+      {
+        offset: analysis.header.arm9Offset + hook.hookDecompOffset,
+        label: hook.gen === 4 ? 'Hook BL BoxPokemon_InitWith' : 'Hook BL CalcPID',
+        before: hookBefore,
+        after: blBytes,
+      },
+    ];
+    return { hunks, stub, plan };
+  }
+
+  // Compressed ARM9 (HGSS, BW1, BW2): recompress with BLZ, update comp_static_end + header arm9Size + CRC-16
+  const recomp = blzCompress(patchedDec, 0x4000);
+  if (recomp.length > arm9Raw.length) {
+    throw new Error(
+      `ARM9 recompressé BLZ trop grand (${recomp.length} > ${arm9Raw.length} octets).`
+    );
+  }
+
+  const mp = findCompStaticEndOffset(recomp);
+  if (!mp) {
+    throw new Error('NitroSDK moduleParams introuvable dans ARM9 recompressé.');
+  }
+  const newCompEnd = (analysis.header.arm9RamAddr + recomp.length) >>> 0;
+  new DataView(recomp.buffer, recomp.byteOffset, recomp.byteLength).setUint32(
+    mp.fieldOffset,
+    newCompEnd,
+    true
+  );
+
+  // Round-trip verification: true in-place MIi_UncompressBackward simulation
+  const roundTrip = blzDecompressInPlace(recomp);
+  if (roundTrip.length !== patchedDec.length) {
+    throw new Error(`Échec vérification BLZ round-trip (taille ${roundTrip.length} != ${patchedDec.length}).`);
+  }
+  for (let i = 0; i < patchedDec.length; i++) {
+    if (i >= mp.fieldOffset && i < mp.fieldOffset + 4) continue;
+    if (roundTrip[i] !== patchedDec[i]) {
+      throw new Error(`Échec vérification BLZ round-trip à l'offset 0x${i.toString(16)}.`);
+    }
+  }
+
+  // Update NDS header: arm9Size (0x2C) + Modbus CRC-16 (0x15E)
+  const patchedHeader = new Uint8Array(headerBytes.subarray(0, 0x200));
+  const hView = new DataView(patchedHeader.buffer);
+  hView.setUint32(0x2c, recomp.length, true);
+  hView.setUint16(0x15e, computeNdsCrc16(patchedHeader, 0, 0x15e), true);
+
+  // Pad recompressed ARM9 to original slot length with zeros so ROM layout stays 100% intact
+  const arm9Slot = new Uint8Array(arm9Raw.length);
+  arm9Slot.set(recomp, 0);
+
+  const hunks: PatchHunk[] = [
+    {
+      offset: 0x2c,
+      label: 'En-tête NDS : taille ARM9 BLZ (0x2C)',
+      before: headerBytes.slice(0x2c, 0x30),
+      after: patchedHeader.slice(0x2c, 0x30),
+    },
+    {
+      offset: 0x15e,
+      label: 'En-tête NDS : CRC-16 Modbus (0x15E)',
+      before: headerBytes.slice(0x15e, 0x160),
+      after: patchedHeader.slice(0x15e, 0x160),
+    },
+    {
+      offset: analysis.header.arm9Offset,
+      label: `ARM9 recompressé BLZ (G${hook.gen}, ${recomp.length} o, round-trip vérifié)`,
+      before: arm9Raw.slice(0, 16),
+      after: arm9Slot,
+    },
+  ];
+
+  return { hunks, stub, plan };
+}
+
+export function patchNdsArm9InPlace(
+  arm9Raw: Uint8Array,
+  analysis: NdsAnalysis,
+  targetDenominator: number
+): NdsPatchResult {
+  if (!analysis.readyToPatch || analysis.rerollSites.length === 0) {
+    throw new Error('ROM NDS non prête pour le patch.');
+  }
+
+  // In-place 8-bit immediate reroll counters support up to 255 extra rolls (~1/32)
+  const plan = computeRerollPlan(targetDenominator, 8192);
+  if (plan.extraRolls > 255) {
+    throw new Error(
+      'Les compteurs 8-bit en place sur cette ROM NDS supportent au maximum 255 relances (taux max ~1/32).'
+    );
+  }
+
+  const patchedArm9 = new Uint8Array(arm9Raw);
+  const hunks: PatchHunk[] = [];
+  const lines: AsmLine[] = [];
+
+  for (const site of analysis.rerollSites) {
+    const newImm = Math.max(0, plan.extraRolls - site.addBias);
+    const before = new Uint8Array([arm9Raw[site.compOffset]]);
+    const after = new Uint8Array([newImm]);
+    patchedArm9[site.compOffset] = newImm;
+
+    hunks.push({
+      offset: site.romOffset,
+      label: `${site.label} (arm9 décomp. 0x${site.decompOffset.toString(16).toUpperCase()})`,
+      before,
+      after,
+    });
+
+    const mnem =
+      site.opcodeByte === 0x36
+        ? `add r6, #${newImm}`
+        : site.opcodeByte === 0x26
+          ? `mov r6, #${newImm}`
+          : `mov r5, #${newImm}`;
+    lines.push({
+      offset: site.romOffset,
+      hex: `${newImm.toString(16).padStart(2, '0')} ${site.opcodeByte.toString(16).padStart(2, '0')}`,
+      mnemonic: mnem,
+      comment: `${plan.extraRolls} relances (${plan.totalRolls} tirages PID, isShiny < 8 intact)`,
+    });
+  }
+
+  // Round-trip verification: decompress patched arm9.bin and confirm exact diff count
+  if (analysis.arm9Compressed) {
+    const origDec = blzDecompress(arm9Raw).data;
+    const newDec = blzDecompress(patchedArm9).data;
+    let diffCount = 0;
+    for (let i = 0; i < origDec.length; i++) {
+      if (origDec[i] !== newDec[i]) diffCount++;
+    }
+    if (diffCount !== analysis.rerollSites.length) {
+      throw new Error(`Échec vérification BLZ round-trip (${diffCount} octets modifiés).`);
+    }
+  }
+
+  return {
+    hunks,
+    stub: { bytes: new Uint8Array(0), lines },
+    plan,
+  };
+}

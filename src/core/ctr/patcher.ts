@@ -1,0 +1,420 @@
+// Nintendo 3DS (Gen 6 & Gen 7) NCSD/NCCH/ExeFS parser and legal PID-reroll patcher.
+// Reads either a decrypted .3ds (via targeted File.slice() on ExeFS, never loading 2-4 GB in RAM)
+// or a standalone code.bin, and exports a lightweight code.ips for Azahar / Citra / Luma3DS.
+
+import type { AsmLine, AssembledStub } from '../asm/thumb.ts';
+import { encodeIpsPatch, type PatchHunk } from '../ips.ts';
+import { computeRerollPlan, type RerollPlan } from '../math.ts';
+import { blzDecompress } from '../nds/blz.ts';
+
+const CTR_TITLES: Record<string, { name: string; gen: 6 | 7 }> = {
+  '0004000000055d00': { name: 'Pokémon X', gen: 6 },
+  '0004000000055e00': { name: 'Pokémon Y', gen: 6 },
+  '000400000011c400': { name: 'Pokémon Rubis Oméga', gen: 6 },
+  '000400000011c500': { name: 'Pokémon Saphir Alpha', gen: 6 },
+  '0004000000164800': { name: 'Pokémon Soleil', gen: 7 },
+  '0004000000175e00': { name: 'Pokémon Lune', gen: 7 },
+  '00040000001b5000': { name: 'Pokémon Ultra-Soleil', gen: 7 },
+  '00040000001b5100': { name: 'Pokémon Ultra-Lune', gen: 7 },
+};
+
+export interface CtrContainerInfo {
+  sourceKind: '3ds' | 'code.bin';
+  titleId: string | null;
+  productCode: string | null;
+  gameName: string | null;
+  gen: 6 | 7 | null;
+  encrypted: boolean;
+  codeCompressed: boolean;
+  codeOffsetInFile: number;
+  codeSizeInFile: number;
+  fileSize: number;
+}
+
+export interface CtrRerollSite {
+  kind: 'core-setup' | 'egg';
+  label: string;
+  patchOffset: number; // Offset inside decompressed code.bin
+  regCount: number;    // rA (core-setup) or rC (egg)
+  regLoop: number;     // rC (loop counter)
+  isRareCallerOffset: number;
+}
+
+export interface CtrAnalysis {
+  info: CtrContainerInfo;
+  codeDecompSize: number;
+  isRareColorOffset: number | null;
+  sites: CtrRerollSite[];
+  readyToPatch: boolean;
+  warnings: string[];
+}
+
+export interface CtrPatchResult {
+  ipsPatch: Uint8Array;
+  hunks: PatchHunk[];
+  stub: AssembledStub;
+  plan: RerollPlan;
+  encodedRolls: number;
+}
+
+function readAscii(bytes: Uint8Array, start: number, len: number): string {
+  let out = '';
+  for (let i = start; i < start + len && i < bytes.length; i++) {
+    const c = bytes[i];
+    if (c === 0) break;
+    if (c >= 0x20 && c <= 0x7e) out += String.fromCharCode(c);
+  }
+  return out.trim();
+}
+
+// Parse NCSD (0x200) -> Partition 0 NCCH + ExHeader + ExeFS header from a small leading slice (~64 KB)
+export function parse3dsHeader(headBytes: Uint8Array, totalFileSize: number): CtrContainerInfo {
+  if (headBytes.length < 0x200) {
+    throw new Error('Fichier .3ds trop court.');
+  }
+  const view = new DataView(headBytes.buffer, headBytes.byteOffset, headBytes.byteLength);
+  const ncsdMagic = readAscii(headBytes, 0x100, 4);
+  if (ncsdMagic !== 'NCSD') {
+    throw new Error('Signature NCSD introuvable (fichier .3ds invalide).');
+  }
+
+  const part0Off = view.getUint32(0x120, true) * 0x200;
+  if (part0Off + 0x400 > headBytes.length) {
+    throw new Error(`Partition 0 NCCH hors de la tranche d'en-tête (0x${part0Off.toString(16)}).`);
+  }
+  const ncchMagic = readAscii(headBytes, part0Off + 0x100, 4);
+  if (ncchMagic !== 'NCCH') {
+    throw new Error('Signature NCCH Partition 0 introuvable.');
+  }
+
+  const tidLo = view.getUint32(part0Off + 0x108, true);
+  const tidHi = view.getUint32(part0Off + 0x10c, true);
+  const titleId =
+    tidHi.toString(16).padStart(8, '0') + tidLo.toString(16).padStart(8, '0');
+  const productCode = readAscii(headBytes, part0Off + 0x150, 16);
+  const flags7 = headBytes[part0Off + 0x18f];
+  const noCrypto = (flags7 & 0x04) !== 0;
+  const exefsAbsOff = part0Off + view.getUint32(part0Off + 0x1a0, true) * 0x200;
+  const meta = CTR_TITLES[titleId] ?? null;
+
+  if (!noCrypto) {
+    return {
+      sourceKind: '3ds',
+      titleId,
+      productCode,
+      gameName: meta?.name ?? null,
+      gen: meta?.gen ?? null,
+      encrypted: true,
+      codeCompressed: false,
+      codeOffsetInFile: 0,
+      codeSizeInFile: 0,
+      fileSize: totalFileSize,
+    };
+  }
+
+  const exHdrOff = part0Off + 0x200;
+  const codeCompressed = (headBytes[exHdrOff + 0x0d] & 0x01) !== 0;
+
+  if (exefsAbsOff + 0x200 > headBytes.length) {
+    throw new Error(`En-tête ExeFS (0x${exefsAbsOff.toString(16)}) hors de la tranche lue.`);
+  }
+  for (let i = 0; i < 10; i++) {
+    const ent = exefsAbsOff + i * 16;
+    const name = readAscii(headBytes, ent, 8);
+    if (name === '.code') {
+      const relOff = view.getUint32(ent + 8, true);
+      const size = view.getUint32(ent + 12, true);
+      return {
+        sourceKind: '3ds',
+        titleId,
+        productCode,
+        gameName: meta?.name ?? null,
+        gen: meta?.gen ?? null,
+        encrypted: false,
+        codeCompressed,
+        codeOffsetInFile: exefsAbsOff + 0x200 + relOff,
+        codeSizeInFile: size,
+        fileSize: totalFileSize,
+      };
+    }
+  }
+  throw new Error('Section ExeFS .code introuvable dans ce fichier .3ds.');
+}
+
+// Encode an integer as nearest ARM rotated 12-bit immediate (imm8 ROR 2*rot)
+export function encodeArmImm12(target: number): { imm12: number; value: number } {
+  const clamped = Math.max(1, Math.min(4096, Math.round(target)));
+  let bestImm12 = 1;
+  let bestVal = 1;
+  let bestErr = Infinity;
+  for (let rot = 0; rot < 16; rot++) {
+    const shift = (32 - rot * 2) & 31;
+    for (let imm8 = 0; imm8 < 256; imm8++) {
+      const val = ((imm8 << shift) | (imm8 >>> (32 - shift))) >>> 0;
+      const err = Math.abs(val - clamped);
+      if (err < bestErr) {
+        bestErr = err;
+        bestVal = val;
+        bestImm12 = (rot << 8) | imm8;
+        if (err === 0) return { imm12: bestImm12, value: bestVal };
+      }
+    }
+  }
+  return { imm12: bestImm12, value: bestVal };
+}
+
+function findIsRareColorOffset(codeDec: Uint8Array): number | null {
+  const view = new DataView(codeDec.buffer, codeDec.byteOffset, codeDec.byteLength);
+  const limit = codeDec.length - 36;
+  // Exact ARM11 Gen 6/7 CalcTool::IsRareColor:
+  // uxth r3, r0; eor r0, r3, r0, lsr #16; uxth r2, r1; eor r0, r0, r1, lsr #16; eor r0, r0, r2; cmp r0, #16
+  for (let off = 0; off <= limit; off += 4) {
+    if (
+      view.getUint32(off, true) === 0xe6ff3070 &&
+      view.getUint32(off + 4, true) === 0xe0230820 &&
+      view.getUint32(off + 8, true) === 0xe6ff2071 &&
+      view.getUint32(off + 12, true) === 0xe0200821 &&
+      view.getUint32(off + 16, true) === 0xe0200002 &&
+      view.getUint32(off + 20, true) === 0xe3500010
+    ) {
+      return off;
+    }
+  }
+  // Fallback: generic ARM11 `cmp rX, #16` preceded by >= 2 EORs and followed by `bx lr`
+  for (let off = 24; off <= limit; off += 4) {
+    const w = view.getUint32(off, true);
+    if (((w & 0xfff0ffff) >>> 0) !== 0xe3500010) continue;
+    let eors = 0;
+    for (let j = off - 24; j < off; j += 4) {
+      if (((view.getUint32(j, true) & 0x0fe00000) >>> 0) === 0x00200000) eors++;
+    }
+    if (eors >= 2 && view.getUint32(off + 12, true) === 0xe12fff1e) {
+      return off - 20;
+    }
+  }
+  return null;
+}
+
+function findArmBlCallers(codeDec: Uint8Array, targetOff: number): number[] {
+  const view = new DataView(codeDec.buffer, codeDec.byteOffset, codeDec.byteLength);
+  const callers: number[] = [];
+  for (let off = 0; off <= codeDec.length - 4; off += 4) {
+    const w = view.getUint32(off, true);
+    if (((w >>> 24) & 0x0f) !== 0x0b) continue;
+    let imm24 = w & 0xffffff;
+    if (imm24 & 0x800000) imm24 -= 0x1000000;
+    if (off + 8 + imm24 * 4 === targetOff) callers.push(off);
+  }
+  return callers;
+}
+
+export function decompress3dsCodeIfNeeded(raw: Uint8Array, isCompressed: boolean): Uint8Array {
+  if (!isCompressed) return raw;
+  return blzDecompress(raw).data;
+}
+
+export function analyze3dsCode(info: CtrContainerInfo, codeDec: Uint8Array): CtrAnalysis {
+  const warnings: string[] = [];
+  if (info.encrypted) {
+    warnings.push(
+      'ROM .3ds chiffrée détectée : décrypte-la (GodMode9 / Batch CIA 3DS Decryptor) ou dépose directement code.bin décompressé.'
+    );
+    return {
+      info,
+      codeDecompSize: 0,
+      isRareColorOffset: null,
+      sites: [],
+      readyToPatch: false,
+      warnings,
+    };
+  }
+
+  const isRareColorOffset = findIsRareColorOffset(codeDec);
+  if (isRareColorOffset === null) {
+    warnings.push('Routine IsRareColor (< 16) introuvable dans code.bin.');
+    return {
+      info,
+      codeDecompSize: codeDec.length,
+      isRareColorOffset: null,
+      sites: [],
+      readyToPatch: false,
+      warnings,
+    };
+  }
+
+  const view = new DataView(codeDec.buffer, codeDec.byteOffset, codeDec.byteLength);
+  const callers = findArmBlCallers(codeDec, isRareColorOffset);
+  const sites: CtrRerollSite[] = [];
+
+  for (const callerOff of callers) {
+    const end = Math.min(codeDec.length - 16, callerOff + 0x80);
+    for (let p = callerOff + 8; p <= end; p += 4) {
+      const w0 = view.getUint32(p, true);
+      const w1 = view.getUint32(p + 4, true);
+      const w2 = view.getUint32(p + 8, true);
+      const w3 = view.getUint32(p + 12, true);
+
+      // Pattern A (CoreData::Setup): ldrb rA, [rB, #imm]; add rC, rC, #1; cmp rA, rC; bgt <back>
+      if (
+        ((w0 & 0xfff00000) >>> 0) === 0xe5d00000 &&
+        ((w1 & 0xfff00fff) >>> 0) === 0xe2800001 &&
+        ((w2 & 0xfff0fff0) >>> 0) === 0xe1500000 &&
+        ((w3 & 0xff800000) >>> 0) === 0xca800000
+      ) {
+        const regCount = (w0 >>> 12) & 0xf;
+        const regLoop = (w1 >>> 12) & 0xf;
+        if (((w1 >>> 16) & 0xf) === regLoop && ((w2 >>> 16) & 0xf) === regCount && (w2 & 0xf) === regLoop) {
+          sites.push({
+            kind: 'core-setup',
+            label: 'CoreData::Setup (sauvages, starters, dons, fixes)',
+            patchOffset: p,
+            regCount,
+            regLoop,
+            isRareCallerOffset: callerOff,
+          });
+          break;
+        }
+      }
+
+      // Pattern B (CreateEgg): add rC, rC, #1; cmp rC, rD; bcc <back>
+      if (
+        ((w0 & 0xfff00fff) >>> 0) === 0xe2800001 &&
+        ((w1 & 0xfff0fff0) >>> 0) === 0xe1500000 &&
+        ((w2 & 0xff800000) >>> 0) === 0x3a800000
+      ) {
+        const regLoop = (w0 >>> 12) & 0xf;
+        const regCount = w1 & 0xf;
+        if (((w0 >>> 16) & 0xf) === regLoop && ((w1 >>> 16) & 0xf) === regLoop) {
+          sites.push({
+            kind: 'egg',
+            label: 'CreateEgg (œufs Pension / Masuda)',
+            patchOffset: p,
+            regCount,
+            regLoop,
+            isRareCallerOffset: callerOff,
+          });
+          break;
+        }
+      }
+    }
+  }
+
+  if (sites.length === 0) {
+    warnings.push('Boucle de relances PID (rareTryCount) introuvable autour de IsRareColor.');
+  }
+
+  return {
+    info,
+    codeDecompSize: codeDec.length,
+    isRareColorOffset,
+    sites,
+    readyToPatch: sites.length > 0 && warnings.length === 0,
+    warnings,
+  };
+}
+
+function u32le(w: number): Uint8Array {
+  const b = new Uint8Array(4);
+  new DataView(b.buffer).setUint32(0, w >>> 0, true);
+  return b;
+}
+
+function fmtArmWord(w: number): string {
+  return Array.from(u32le(w), (x) => x.toString(16).padStart(2, '0')).join(' ');
+}
+
+export function patch3dsCode(
+  codeDec: Uint8Array,
+  analysis: CtrAnalysis,
+  targetDenominator: number
+): CtrPatchResult {
+  if (!analysis.readyToPatch || analysis.sites.length === 0) {
+    throw new Error('Exécutable 3DS code.bin non prêt pour le patch.');
+  }
+
+  const plan = computeRerollPlan(targetDenominator, 4096);
+  const isGuaranteed = targetDenominator === 1;
+  const enc = isGuaranteed ? { imm12: 1, value: 0xffffffff } : encodeArmImm12(plan.totalRolls);
+
+  const hunks: PatchHunk[] = [];
+  const lines: AsmLine[] = [];
+  const NOP = 0xe320f000;
+
+  for (const site of analysis.sites) {
+    if (site.kind === 'core-setup') {
+      if (isGuaranteed) {
+        // mov rA, #1; nop (loop counter stays 0, 1 > 0 until IsRareColor returns 1)
+        const w0 = (0xe3a00001 | (site.regCount << 12)) >>> 0;
+        const after = new Uint8Array(8);
+        after.set(u32le(w0), 0);
+        after.set(u32le(NOP), 4);
+        hunks.push({
+          offset: site.patchOffset,
+          label: `${site.label} (1/1 garanti légal)`,
+          before: codeDec.slice(site.patchOffset, site.patchOffset + 8),
+          after,
+        });
+        lines.push(
+          { offset: site.patchOffset, hex: fmtArmWord(w0), mnemonic: `mov r${site.regCount}, #1`, comment: 'Relance PID jusqu’à IsRareColor (< 16)' },
+          { offset: site.patchOffset + 4, hex: fmtArmWord(NOP), mnemonic: 'nop', comment: `Neutralise add r${site.regLoop}, #1` }
+        );
+      } else {
+        // mov rA, #R (replaces ldrb rA, [rB, #imm])
+        const w0 = (0xe3a00000 | (site.regCount << 12) | enc.imm12) >>> 0;
+        const after = u32le(w0);
+        hunks.push({
+          offset: site.patchOffset,
+          label: `${site.label} (${enc.value} tirages PID)`,
+          before: codeDec.slice(site.patchOffset, site.patchOffset + 4),
+          after,
+        });
+        lines.push({
+          offset: site.patchOffset,
+          hex: fmtArmWord(w0),
+          mnemonic: `mov r${site.regCount}, #${enc.value}`,
+          comment: `${enc.value} tirages légaux (IsRareColor < 16 intact)`,
+        });
+      }
+    } else {
+      // Egg loop: `add rC, rC, #1; cmp rC, rD; bcc <back>`
+      if (isGuaranteed) {
+        const after = u32le(NOP);
+        hunks.push({
+          offset: site.patchOffset,
+          label: `${site.label} (1/1 garanti légal)`,
+          before: codeDec.slice(site.patchOffset, site.patchOffset + 4),
+          after,
+        });
+        lines.push({
+          offset: site.patchOffset,
+          hex: fmtArmWord(NOP),
+          mnemonic: 'nop',
+          comment: `Neutralise add r${site.regLoop}, #1 (œufs 1/1 légal)`,
+        });
+      } else {
+        const w1 = (0xe3500000 | (site.regLoop << 16) | enc.imm12) >>> 0;
+        const after = u32le(w1);
+        hunks.push({
+          offset: site.patchOffset + 4,
+          label: `${site.label} (${enc.value} tirages PID)`,
+          before: codeDec.slice(site.patchOffset + 4, site.patchOffset + 8),
+          after,
+        });
+        lines.push({
+          offset: site.patchOffset + 4,
+          hex: fmtArmWord(w1),
+          mnemonic: `cmp r${site.regLoop}, #${enc.value}`,
+          comment: `${enc.value} tirages œufs (IsRareColor < 16 intact)`,
+        });
+      }
+    }
+  }
+
+  return {
+    ipsPatch: encodeIpsPatch(hunks, codeDec),
+    hunks,
+    stub: { bytes: new Uint8Array(0), lines },
+    plan,
+    encodedRolls: enc.value,
+  };
+}

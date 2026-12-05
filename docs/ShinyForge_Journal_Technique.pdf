@@ -1,0 +1,333 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+2 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R 10 0 R] /Count 3 >>
+endobj
+5 0 obj
+<< /Length 6755 >>
+stream
+BT /F2 17 Tf 0.05 g 50.0 790.0 Td (ShinyForge - Journal Technique & Demarche d'Ingenierie) Tj ET
+BT /F1 9.4 Tf 0.35 g 50.0 768.0 Td (Documentation retroactive des phases G2 \(GBC\), G3 \(GBA\) et G4/G5 \(NDS\) - Architecture 100 % client-side) Tj ET
+BT /F1 9.4 Tf 0.35 g 50.0 754.7 Td (\(Vite + TypeScript\)) Tj ET
+0.15 G 1.2 w 50 741.3 m 545.3 741.3 l S 0 G
+BT /F1 9.5 Tf 0.18 g 50.0 731.3 Td (Regle d'or : 100 % vrais Pokemon shiny legaux uniquement. Aucun patch visuel ni modification du seuil) Tj ET
+BT /F1 9.5 Tf 0.18 g 50.0 717.8 Td (de verification \(< 8 en G3-G5\). Chaque patch agit uniquement sur la generation \(DVs en G2, relances) Tj ET
+BT /F1 9.5 Tf 0.18 g 50.0 704.3 Td (PID en G3-G5\), compatible sauvegardes vanilla et PKHeX, sans jamais ecraser les ROMs originales.) Tj ET
+BT /F2 12.2 Tf 0.08 g 50.0 680.8 Td (1. Mathematiques des relances PID legales) Tj ET
+0.82 G 0.6 w 50 664.8 m 545.3 664.8 l S 0 G
+BT /F1 10 Tf 0.08 g 50.0 654.8 Td (Pour atteindre un taux cible p = 1/K a partir de la probabilite vanilla p0 = 1/8192 \(G3-G5\) en) Tj ET
+BT /F1 10 Tf 0.08 g 50.0 640.6 Td (laissant le critere \(TID ^ SID ^ PID_lo ^ PID_hi\) < 8 intact, la routine effectue jusqu'a R = N +) Tj ET
+BT /F1 10 Tf 0.08 g 50.0 626.4 Td (1 tirages independants : R = round\(ln\(1 - 1/K\) / ln\(1 - 1/8192\)\).) Tj ET
+0.94 g 50 604.2 495 16 re f 0 g
+0.82 G 0.5 w 50 604.2 125 16 re S 0 G
+BT /F2 8.4 Tf 0.1 g 54.0 609.2 Td (Taux cible) Tj ET
+0.82 G 0.5 w 175 604.2 105 16 re S 0 G
+BT /F2 8.4 Tf 0.1 g 179.0 609.2 Td (Tirages \(R\)) Tj ET
+0.82 G 0.5 w 280 604.2 130 16 re S 0 G
+BT /F2 8.4 Tf 0.1 g 284.0 609.2 Td (Relances \(N\)) Tj ET
+0.82 G 0.5 w 410 604.2 135 16 re S 0 G
+BT /F2 8.4 Tf 0.1 g 414.0 609.2 Td (Taux effectif) Tj ET
+0.82 G 0.5 w 50 588.2 125 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 54.0 593.2 Td (1 / 500) Tj ET
+0.82 G 0.5 w 175 588.2 105 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 179.0 593.2 Td (16) Tj ET
+0.82 G 0.5 w 280 588.2 130 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 284.0 593.2 Td (15) Tj ET
+0.82 G 0.5 w 410 588.2 135 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 414.0 593.2 Td (1 / 512,5) Tj ET
+0.82 G 0.5 w 50 572.2 125 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 54.0 577.2 Td (1 / 100) Tj ET
+0.82 G 0.5 w 175 572.2 105 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 179.0 577.2 Td (82) Tj ET
+0.82 G 0.5 w 280 572.2 130 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 284.0 577.2 Td (81) Tj ET
+0.82 G 0.5 w 410 572.2 135 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 414.0 577.2 Td (1 / 100,4) Tj ET
+0.82 G 0.5 w 50 556.2 125 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 54.0 561.2 Td (1 / 50) Tj ET
+0.82 G 0.5 w 175 556.2 105 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 179.0 561.2 Td (165) Tj ET
+0.82 G 0.5 w 280 556.2 130 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 284.0 561.2 Td (164) Tj ET
+0.82 G 0.5 w 410 556.2 135 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 414.0 561.2 Td (1 / 50,1) Tj ET
+0.82 G 0.5 w 50 540.2 125 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 54.0 545.2 Td (1 / 1 \(test\)) Tj ET
+0.82 G 0.5 w 175 540.2 105 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 179.0 545.2 Td (Infini) Tj ET
+0.82 G 0.5 w 280 540.2 130 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 284.0 545.2 Td (0xFFFFFFFF) Tj ET
+0.82 G 0.5 w 410 540.2 135 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 414.0 545.2 Td (100 %) Tj ET
+BT /F1 10 Tf 0.08 g 50.0 520.2 Td (En G2 \(GBC\), la brillance depend des DVs \(Def = Spe = Spc = 10, Atk bit 1 = 1\) : un tirage) Tj ET
+BT /F1 10 Tf 0.08 g 50.0 506.0 Td (uniforme 16-bit rand16 < floor\(65536 / K\) genere directement des DVs shiny legaux.) Tj ET
+BT /F2 12.2 Tf 0.08 g 50.0 485.8 Td (2. Phase 1 - Generation 3 \(GBA : Rubis, Saphir, Emeraude, RF, VF\)) Tj ET
+0.82 G 0.6 w 50 469.8 m 545.3 469.8 l S 0 G
+BT /F1 9.8 Tf 0.1 g 56.0 459.8 Td (- Modules : src/core/gba/patcher.ts, src/core/asm/thumb.ts, src/core/ips.ts.) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 446.0 Td (- Hook central : CreateBoxMon \(sauvages, starters, dons, fixes, oeufs\), localise par signature) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 432.2 Td (  ASM multi-langues sur la branche OT_ID_PLAYER_ID avec extraction automatique de Random\(\) \(LCG) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 418.4 Td (  0x41C64E6D / 0x6073\) et recherche de zone libre 0xFF.) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 404.6 Td (- Obstacles resolus : saut long ARMv4T \(Thumb 16-bit sans BLX imm\) via trampoline ldr r3, [pc,) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 390.8 Td (  #...]; bx r3 ; filtrage strict otIdType == OT_ID_PLAYER_ID pour ne jamais modifier les Pokemon) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 377.0 Td (  des dresseurs PNJ.) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 363.2 Td (- Validation : export .gba + patch .ips verifie en tests unitaires et valide en emulateur sur) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 349.4 Td (  Pokemon Emeraude FR.) Tj ET
+BT /F2 12.2 Tf 0.08 g 50.0 329.6 Td (3. Phase 2 - Generation 2 \(GBC : Or, Argent, Cristal\)) Tj ET
+0.82 G 0.6 w 50 313.6 m 545.3 313.6 l S 0 G
+BT /F1 9.8 Tf 0.1 g 56.0 303.6 Td (- Modules : src/core/gbc/patcher.ts, src/core/asm/sm83.ts.) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 289.8 Td (- Detection multi-langues : localisation de Random \($2F79 sur Cristal\) en Banque 0 via sa) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 276.0 Td (  signature sur hRandomAdd/hRandomSub \(BattleRandom a +19 octets\), puis scan des sites DVs :) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 262.2 Td (  starters/dons \(Random\), rencontres sauvages \(BattleRandom\) et oeufs Pension \(InitEgg\).) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 248.4 Td (- Faux positif elimine : une sequence quasi identique en Banque 2 appelait GetScriptByte ;) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 234.6 Td (  filtree en verifiant l'adresse cible exacte du CALL contre Random/BattleRandom.) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 220.8 Td (- Integrite & validation : recalcul obligatoire du checksum global 16-bit \(0x014E..0x014F\),) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 207.0 Td (  tests unitaires + valide en emulateur sur Pokemon Cristal FR.) Tj ET
+BT /F2 12.2 Tf 0.08 g 50.0 187.2 Td (4. Phase 3 - Generations 4 & 5 \(NDS : DPPl, HGSS, BW1, BW2\)) Tj ET
+0.82 G 0.6 w 50 171.2 m 545.3 171.2 l S 0 G
+BT /F2 10.4 Tf 0.12 g 50.0 158.2 Td (4.1 Streaming NitroFS \(512 Mo\) et codec BLZ) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 143.7 Td (- Streaming navigateur : lecture ciblee par File.slice\(\) du header \(512 o\) et arm9.bin) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 129.9 Td (  \(~450-1050 Ko\), puis reconstruction du fichier patche par Blob sans jamais copier 512 Mo en) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 116.1 Td (  RAM.) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 102.3 Td (- Platine \(CPUF\) : arm9.bin \(0x1025D8 o\) deja non compresse \(comp_static_end = 0\) -> patch) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 88.5 Td (  direct en place.) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 74.7 Td (- SoulSilver \(IPGF\), Blanc \(IRAF\), Blanc 2 \(IRDF\) : arm9.bin compresse BLZ. Recompression BLZ) Tj ET
+BT /F1 8 Tf 0.45 g 50 28 Td (ShinyForge - Journal Technique G2 -> G5) Tj 450.0 0 Td (Page 1/3) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 4 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 1 0 R /F2 2 0 R /F3 3 0 R >> >> /Contents 5 0 R >>
+endobj
+7 0 obj
+<< /Length 9198 >>
+stream
+BT /F1 9.8 Tf 0.1 g 62.0 790.0 Td (  implementee en TypeScript \(src/core/nds/blz.ts, hash-chain 3 octets, profondeur 512, 40-65) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 776.2 Td (  ms\), plus compacte que l original sur les 3 ROMs : aucun overlay, FNT ou FAT ne bouge.) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 762.4 Td (- Bug boot SoulSilver & freeze Blanc resolu : sur NDS, MIi_UncompressBackward decompresse en) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 748.6 Td (  place dans un buffer RAM unique. Compresser jusqu a 0x4000 provoquait un chevauchement outPos) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 734.8 Td (  < inPos \(1 136 octets corrompus au boot sur SoulSilver ; 24 octets a 0x4009 sur Blanc causant) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 721.0 Td (  un freeze en parlant a la mere\). Correctif : arret au point optimal T = argmax\(rawSoFar -) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 707.2 Td (  cmpSoFar\) garantissant outPos >= inPos partout, verifie par simulation en place) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 693.4 Td (  \(blzDecompressInPlace\).) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 679.6 Td (- Integrite & validation emulateur : mise a jour de comp_static_end, arm9Size \(0x2C\), CRC-16) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 665.8 Td (  Modbus \(0x15E\). Phase 3 validee en emulateur sur Platine FR \(Tortipouss shiny\), SoulSilver FR) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 652.0 Td (  \(boot + starter shiny\) et Blanc FR \(starter shiny, 0 freeze\), et verifiee en lecture seule sur) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 638.2 Td (  Blanc 2 / Noir 2 \(IRDF\). Mode compteurs 8-bit conserve pour les ROM hacks \(Boundless Black 2\).) Tj ET
+BT /F2 10.4 Tf 0.12 g 50.0 621.4 Td (4.2 Code cave universelle \([SDK+NINTENDO:\)) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 606.9 Td (- Piste ecartee : agrandir autoload[0] \(ITCM\) aurait depasse les 40 octets libres avant) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 593.1 Td (  arm9OvlOffset sur Platine.) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 579.3 Td (- Solution retenue : reutilisation des chaines statiques Lotcheck [SDK+NINTENDO:... \(196-224 o a) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 565.5 Td (  0x0BC4 en G4 et 0x1050 en G5\), situees apres la Secure Area \(0x0800\), dans le prefixe non) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 551.7 Td (  compresse \(< 0x4000\), executables en Main RAM et a portee directe de BL Thumb.) Tj ET
+BT /F2 10.4 Tf 0.12 g 50.0 534.9 Td (4.3 Hook officiel G4 - DPPl & HGSS \(BoxPokemon_InitWith\)) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 520.4 Td (- BoxPokemon_InitWith \(0x73EAC Platine, 0x6DED0 SoulSilver\) est identique octet pour octet hors) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 506.6 Td (  cibles BL. Remplacement des 4 octets de bl BoxPokemon_SetValue par un bl vers une routine) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 492.8 Td (  Thumb de 116 octets.) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 479.0 Td (- Bug detecte au 1er test emulateur \(Platine\) : contrairement a la G3, starters \(0x5498E\) et) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 465.2 Td (  sauvages \(0x74112/0x741B4/0x74202\) passent otIdType == 0 et customOTID == 0, puis ecrivent l) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 451.4 Td (  OT_ID apres coup. Filtrer otIdType == 1 les ignorait tous.) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 437.6 Td (- Correctif : detection automatique de &gSaveData \(0x021C0974 Platine, 0x021D2248 SoulSilver\) et) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 423.8 Td (  SaveData_GetTrainerInfo \(0x02025EA8 / 0x02028E9C\). La routine exclut uniquement otIdType == 2) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 410.0 Td (  \(PNJ\), lit le vrai TID|SID dans TrainerInfo \(+0x10\) si otIdType == 0 \(avec garde NULL sur) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 396.2 Td (  ecran titre\), puis relance LCRNG\(\) avant le tirage des IVs \(correlation Methode 1 intacte\).) Tj ET
+BT /F2 10.4 Tf 0.12 g 50.0 379.4 Td (4.4 Hook officiel G5 - BW1 & BW2 \(CalcPID\)) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 364.9 Td (- CalcPID \(0x146E4 Blanc, 0x19724 Blanc 2\) est identique octet pour octet hors cibles BL.) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 351.1 Td (  Remplacement des 4 octets de l epilogue \(mov r0, r4; pop {r3-r7, pc}\) par un bl vers une) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 337.3 Td (  routine Thumb de 88 octets.) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 323.5 Td (- Filtre shinyMode == 2 \([sp, #0x1C]\) pour respecter shiny-locks \(0\) et shiny forces \(1\),) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 309.7 Td (  conservation de l octet de genre \(bits 0..7\) et alignement du bit 16 sur abilitySlot \([sp,) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 295.9 Td (  #0x18]\), relances via Random\(0\) avec probabilite exacte 1/8192 par tirage.) Tj ET
+BT /F2 10.4 Tf 0.12 g 50.0 279.1 Td (4.5 Verification sur ROMs reelles \(lecture seule\)) Tj ET
+0.94 g 50 260.6 495 16 re f 0 g
+0.82 G 0.5 w 50 260.6 65 16 re S 0 G
+BT /F2 8.4 Tf 0.1 g 54.0 265.6 Td (ROM FR) Tj ET
+0.82 G 0.5 w 115 260.6 36 16 re S 0 G
+BT /F2 8.4 Tf 0.1 g 119.0 265.6 Td (Code) Tj ET
+0.82 G 0.5 w 151 260.6 80 16 re S 0 G
+BT /F2 8.4 Tf 0.1 g 155.0 265.6 Td (Mode) Tj ET
+0.82 G 0.5 w 231 260.6 52 16 re S 0 G
+BT /F2 8.4 Tf 0.1 g 235.0 265.6 Td (Hook) Tj ET
+0.82 G 0.5 w 283 260.6 46 16 re S 0 G
+BT /F2 8.4 Tf 0.1 g 287.0 265.6 Td (Cave) Tj ET
+0.82 G 0.5 w 329 260.6 68 16 re S 0 G
+BT /F2 8.4 Tf 0.1 g 333.0 265.6 Td (RNG) Tj ET
+0.82 G 0.5 w 397 260.6 42 16 re S 0 G
+BT /F2 8.4 Tf 0.1 g 401.0 265.6 Td (Temps) Tj ET
+0.82 G 0.5 w 439 260.6 106 16 re S 0 G
+BT /F2 8.4 Tf 0.1 g 443.0 265.6 Td (BLZ / CRC-16) Tj ET
+0.82 G 0.5 w 50 244.6 65 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 54.0 249.6 Td (Platine) Tj ET
+0.82 G 0.5 w 115 244.6 36 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 119.0 249.6 Td (CPUF) Tj ET
+0.82 G 0.5 w 151 244.6 80 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 155.0 249.6 Td (gen4-official) Tj ET
+0.82 G 0.5 w 231 244.6 52 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 235.0 249.6 Td (0x73EDC) Tj ET
+0.82 G 0.5 w 283 244.6 46 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 287.0 249.6 Td (0x0BC4) Tj ET
+0.82 G 0.5 w 329 244.6 68 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 333.0 249.6 Td (0x0201D358) Tj ET
+0.82 G 0.5 w 397 244.6 42 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 401.0 249.6 Td (1.1ms) Tj ET
+0.82 G 0.5 w 439 244.6 106 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 443.0 249.6 Td (Non compresse) Tj ET
+0.82 G 0.5 w 50 228.6 65 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 54.0 233.6 Td (SoulSilver) Tj ET
+0.82 G 0.5 w 115 228.6 36 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 119.0 233.6 Td (IPGF) Tj ET
+0.82 G 0.5 w 151 228.6 80 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 155.0 233.6 Td (gen4-official) Tj ET
+0.82 G 0.5 w 231 228.6 52 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 235.0 233.6 Td (0x6DF00) Tj ET
+0.82 G 0.5 w 283 228.6 46 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 287.0 233.6 Td (0x0BC4) Tj ET
+0.82 G 0.5 w 329 228.6 68 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 333.0 233.6 Td (0x0201FD44) Tj ET
+0.82 G 0.5 w 397 228.6 42 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 401.0 233.6 Td (291ms) Tj ET
+0.82 G 0.5 w 439 228.6 106 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 443.0 233.6 Td (OK \(-404 o\)) Tj ET
+0.82 G 0.5 w 50 212.6 65 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 54.0 217.6 Td (Blanc) Tj ET
+0.82 G 0.5 w 115 212.6 36 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 119.0 217.6 Td (IRAF) Tj ET
+0.82 G 0.5 w 151 212.6 80 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 155.0 217.6 Td (gen5-official) Tj ET
+0.82 G 0.5 w 231 212.6 52 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 235.0 217.6 Td (0x147A4) Tj ET
+0.82 G 0.5 w 283 212.6 46 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 287.0 217.6 Td (0x1050) Tj ET
+0.82 G 0.5 w 329 212.6 68 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 333.0 217.6 Td (0x020056EC) Tj ET
+0.82 G 0.5 w 397 212.6 42 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 401.0 217.6 Td (99ms) Tj ET
+0.82 G 0.5 w 439 212.6 106 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 443.0 217.6 Td (OK \(-268 o\)) Tj ET
+0.82 G 0.5 w 50 196.6 65 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 54.0 201.6 Td (Blanc 2) Tj ET
+0.82 G 0.5 w 115 196.6 36 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 119.0 201.6 Td (IRDF) Tj ET
+0.82 G 0.5 w 151 196.6 80 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 155.0 201.6 Td (gen5-official) Tj ET
+0.82 G 0.5 w 231 196.6 52 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 235.0 201.6 Td (0x197E4) Tj ET
+0.82 G 0.5 w 283 196.6 46 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 287.0 201.6 Td (0x1050) Tj ET
+0.82 G 0.5 w 329 196.6 68 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 333.0 201.6 Td (0x02005748) Tj ET
+0.82 G 0.5 w 397 196.6 42 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 401.0 201.6 Td (183ms) Tj ET
+0.82 G 0.5 w 439 196.6 106 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 443.0 201.6 Td (OK \(-396 o\)) Tj ET
+BT /F2 9.4 Tf 0.08 g 50.0 176.6 Td (Tests automatises : 8/8 tests unitaires valides \(npm.cmd test\) et build TypeScript/Vite \(npm.cmd run) Tj ET
+BT /F2 9.4 Tf 0.08 g 50.0 163.3 Td (build\) sans erreur.) Tj ET
+BT /F2 12.2 Tf 0.08 g 50.0 139.9 Td (5. Phase 4 - Generations 6 & 7 \(3DS : X/Y, ROSA, S/L, US/UL -> code.ips\)) Tj ET
+0.82 G 0.6 w 50 123.9 m 545.3 123.9 l S 0 G
+BT /F1 9.8 Tf 0.1 g 56.0 113.9 Td (- Modules : src/core/ctr/patcher.ts, src/core/ips.ts, src/core/nds/blz.ts.) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 100.1 Td (- Streaming .3ds \(2-3,6 Go\) : File.slice\(\) sur les 64 premiers Ko \(NCSD -> NCCH Partition 0 ->) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 86.3 Td (  ExHeader -> ExeFS\), verification NoCrypto \(flags[7] & 0x04\) et Title ID, puis lecture ciblee) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 72.5 Td (  de .code \(~2,8 Mo\) et decompression BLZ vers code.bin \(~5,15 Mo\). Accepte aussi un code.bin) Tj ET
+BT /F1 8 Tf 0.45 g 50 28 Td (ShinyForge - Journal Technique G2 -> G5) Tj 450.0 0 Td (Page 2/3) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 4 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 1 0 R /F2 2 0 R /F3 3 0 R >> >> /Contents 7 0 R >>
+endobj
+9 0 obj
+<< /Length 3691 >>
+stream
+BT /F1 9.8 Tf 0.1 g 62.0 790.0 Td (  seul.) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 776.2 Td (- Detection ARM11 sans offset code en dur : localisation de CalcTool::IsRareColor \(< 16, 1/4096,) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 762.4 Td (  0x688A4 sur Pokemon X\), puis resolution des 2 appelants BL : CoreData::Setup \(0x4F464 :) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 748.6 Td (  sauvages, starters, dons, fixes ; shiny-locks et PNJ intacts\) et CreateEgg \(0x299C54 : oeufs) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 734.8 Td (  Pension / Masuda\).) Tj ET
+BT /F1 9.8 Tf 0.1 g 56.0 721.0 Td (- Patch en place 26-30 octets \(code.ips, zero code cave\) : mov rA, #R / cmp rC, #R \(immediat) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 707.2 Td (  ARM12\) pour taux libre \(1/100 -> 41 tirages\), ou nop sur add r5/r6, #1 pour 1/1 garanti legal.) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 693.4 Td (  Valide en emulateur Azahar sur Pokemon X \(Grenousse shiny legal via) Tj ET
+BT /F1 9.8 Tf 0.1 g 62.0 679.6 Td (  load/mods/0004000000055D00/code.ips\).) Tj ET
+BT /F2 12.2 Tf 0.08 g 50.0 653.8 Td (6. Synthese des incidents techniques & resolutions) Tj ET
+0.82 G 0.6 w 50 637.8 m 545.3 637.8 l S 0 G
+0.94 g 50 623.8 495 16 re f 0 g
+0.82 G 0.5 w 50 623.8 68 16 re S 0 G
+BT /F2 8.4 Tf 0.1 g 54.0 628.8 Td (Phase) Tj ET
+0.82 G 0.5 w 118 623.8 114 16 re S 0 G
+BT /F2 8.4 Tf 0.1 g 122.0 628.8 Td (Symptome) Tj ET
+0.82 G 0.5 w 232 623.8 145 16 re S 0 G
+BT /F2 8.4 Tf 0.1 g 236.0 628.8 Td (Cause racine) Tj ET
+0.82 G 0.5 w 377 623.8 168 16 re S 0 G
+BT /F2 8.4 Tf 0.1 g 381.0 628.8 Td (Correctif) Tj ET
+0.82 G 0.5 w 50 607.8 68 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 54.0 612.8 Td (G3 GBA) Tj ET
+0.82 G 0.5 w 118 607.8 114 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 122.0 612.8 Td (BL hors portee) Tj ET
+0.82 G 0.5 w 232 607.8 145 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 236.0 612.8 Td (Thumb ARMv4T sans BLX imm) Tj ET
+0.82 G 0.5 w 377 607.8 168 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 381.0 612.8 Td (Trampoline ldr r3; bx r3) Tj ET
+0.82 G 0.5 w 50 591.8 68 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 54.0 596.8 Td (G2 GBC) Tj ET
+0.82 G 0.5 w 118 591.8 114 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 122.0 596.8 Td (Faux site Banque 2) Tj ET
+0.82 G 0.5 w 232 591.8 145 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 236.0 596.8 Td (CALL GetScriptByte voisin) Tj ET
+0.82 G 0.5 w 377 591.8 168 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 381.0 596.8 Td (Filtre cible CALL + checksum) Tj ET
+0.82 G 0.5 w 50 575.8 68 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 54.0 580.8 Td (G4 Platine) Tj ET
+0.82 G 0.5 w 118 575.8 114 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 122.0 580.8 Td (Starter/wild non shiny) Tj ET
+0.82 G 0.5 w 232 575.8 145 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 236.0 580.8 Td (otIdType=0 \(OTID=0 en arg\)) Tj ET
+0.82 G 0.5 w 377 575.8 168 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 381.0 580.8 Td (Lit *gSaveData -> TrainerInfo) Tj ET
+0.82 G 0.5 w 50 559.8 68 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 54.0 564.8 Td (G4/G5 NDS) Tj ET
+0.82 G 0.5 w 118 559.8 114 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 122.0 564.8 Td (40 o max apres arm9) Tj ET
+0.82 G 0.5 w 232 559.8 145 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 236.0 564.8 Td (ITCM autoload trop grand) Tj ET
+0.82 G 0.5 w 377 559.8 168 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 381.0 564.8 Td (Cave [SDK+NINTENDO: \(<0x4000\)) Tj ET
+0.82 G 0.5 w 50 543.8 68 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 54.0 548.8 Td (G4 SS / G5 B) Tj ET
+0.82 G 0.5 w 118 543.8 114 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 122.0 548.8 Td (Non-boot SS / freeze B) Tj ET
+0.82 G 0.5 w 232 543.8 145 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 236.0 548.8 Td (BLZ en place outPos<inPos) Tj ET
+0.82 G 0.5 w 377 543.8 168 16 re S 0 G
+BT /F3 8.4 Tf 0.1 g 381.0 548.8 Td (argmax\(saving\) + test en place) Tj ET
+BT /F1 8 Tf 0.45 g 50 28 Td (ShinyForge - Journal Technique G2 -> G5) Tj 450.0 0 Td (Page 3/3) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 4 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 1 0 R /F2 2 0 R /F3 3 0 R >> >> /Contents 9 0 R >>
+endobj
+11 0 obj
+<< /Type /Catalog /Pages 4 0 R >>
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000009 00000 n 
+0000000106 00000 n 
+0000000208 00000 n 
+0000000303 00000 n 
+0000000373 00000 n 
+0000007180 00000 n 
+0000007332 00000 n 
+0000016582 00000 n 
+0000016734 00000 n 
+0000020477 00000 n 
+0000020630 00000 n 
+trailer
+<< /Size 12 /Root 11 0 R >>
+startxref
+20680
+%%EOF

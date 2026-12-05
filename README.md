@@ -1,0 +1,122 @@
+<p align="center">
+  <img src="assets/logo.svg" alt="ShinyForge" width="840" />
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
+  <img src="https://img.shields.io/badge/100%25_Client--Side-Zero_Backend-16181D?style=flat-square" alt="100% Client-Side" />
+  <img src="https://img.shields.io/badge/Générations-G2_→_G7-E09132?style=flat-square" alt="G2 to G7" />
+  <img src="https://img.shields.io/badge/Tests-8%2F8_Passing-2EA043?style=flat-square" alt="Tests Passing" />
+</p>
+
+**ShinyForge** est une application web **100 % client-side** (TypeScript + Vite) qui modifie le taux d'apparition des Pokémon chromatiques de la **2e à la 7e génération** (GBC, GBA, NDS, 3DS) par injection d'assembleur et patch binaire en mémoire locale — **sans jamais altérer les critères de légalité** (`< 8` en G3–G5, `< 16` en G6–G7).
+
+> **Règle d'or :** 100 % vrais Pokémon shiny légaux uniquement (aucun patch visuel). Chaque Pokémon généré (sauvage, starter, don, fixe, œuf) respecte les règles natives de sa génération et reste compatible sauvegardes vanilla et PKHeX.
+
+---
+
+## Générations supportées & validations émulateur
+
+| Gén. | Console & Jeux | Format d'entrée | Mécanisme de patch 100 % légal | Sortie | Statut |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **G2** | **GBC** — Or, Argent, Cristal | `.gbc` / `.gb` | Hooks SM83 (`Random`, `BattleRandom`, `InitEgg`) + checksum global `0x014E` | `.gbc` + `.ips` | Validé émulateur *(Cristal FR)* |
+| **G3** | **GBA** — R/S/É, RF/VF | `.gba` | Hook `CreateBoxMon` (`OT_ID_PLAYER_ID`) + trampoline ARMv4T + boucle PID | `.gba` + `.ips` | Validé émulateur *(Émeraude FR)* |
+| **G4** | **NDS** — DPPl, HGSS | `.nds` (streaming `File.slice`) | Hook `BoxPokemon_InitWith` + lecture `*gSaveData → TrainerInfo` + recompression BLZ en place | `.nds` | Validé émulateur *(Platine FR, SoulSilver FR)* |
+| **G5** | **NDS** — N/B, N2/B2 (+ hacks) | `.nds` (streaming `File.slice`) | Hook `CalcPID` (genre + talent préservés) + recompression BLZ en place + CRC-16 `0x15E` | `.nds` | Validé émulateur *(Blanc FR)* · vérifié *(Blanc 2 / Noir 2, Boundless Black 2)* |
+| **G6–G7** | **3DS** — X/Y, ROSA, S/L, US/UL | `.3ds` décrypté ou `code.bin` | Patch ARM11 en place des boucles natives `CoreData::Setup` & `CreateEgg` (`IsRareColor < 16` intact) | `code.ips` (26–30 o) | Validé émulateur *(Pokémon X sur Azahar)* |
+
+---
+
+## Architecture technique
+
+```mermaid
+flowchart LR
+    A[".gbc / .gba / .nds / .3ds / code.bin"] --> B["Header & Container Parser (File.slice)"]
+    B --> C["Scanner de signatures ASM multi-langues"]
+    C --> D["Générateur de relances légales (SM83 / Thumb / ARM11)"]
+    D --> E["Vérificateur (Checksum / BLZ In-Place / IPS Round-Trip)"]
+    E --> F["Inspecteur ASM & Hex Diff + Export local"]
+```
+
+### Points techniques clés
+- **Streaming mémoire (`File.slice`) :** sur NDS (jusqu'à 512 Mo) et 3DS (jusqu'à 3,6 Go), seuls l'en-tête et l'exécutable (`arm9.bin` ~500 Ko ou `.code` ~3 Mo) sont lus en RAM. L'export NDS reconstruit un `Blob` en streaming sans dupliquer 512 Mo ; la 3DS exporte un `code.ips` de **26 à 30 octets** prêt pour **Azahar / Citra / Luma3DS**.
+- **Codec BLZ (Backwards LZ77) en TypeScript :** implémentation complète (`src/core/nds/blz.ts`) avec coupure optimale `T = argmax(rawSoFar - cmpSoFar)` garantissant zéro chevauchement lors de la décompression en place `MIi_UncompressBackward` sur console/émulateur.
+- **Détection multi-langues sans offsets figés :** chaque routine (`Random`, `CreateBoxMon`, `BoxPokemon_InitWith`, `CalcPID`, `IsRareColor`) est localisée par signature binaire, avec extraction dynamique des cibles `BL` et inspection ASM + Hex Diff avant téléchargement.
+
+### Mathématiques des relances PID (G3 → G7)
+Pour un taux cible $p = 1/K$ à partir de $p_0$ (`1/8192` en G3–G5, `1/4096` en G6–G7), le nombre total de tirages $R = N + 1$ vaut :
+
+$$R = \text{round}\left(\frac{\ln(1 - 1/K)}{\ln(1 - p_0)}\right)$$
+
+---
+
+## Documentation d'ingénierie & Post-Mortem Technique
+
+L'intégralité de la démarche d'ingénierie, des obstacles rencontrés lors des tests réels en émulateur et de leurs résolutions est disponible en deux formats :
+- **Dossier technique complet (Markdown) :** [`docs/journal_technique.md`](docs/journal_technique.md)
+- **Dossier technique exporté (PDF A4) :** [`docs/ShinyForge_Journal_Technique.pdf`](docs/ShinyForge_Journal_Technique.pdf)
+- **Audit & Roadmap initiale :** [`docs/audit_roadmap.md`](docs/audit_roadmap.md)
+
+### Synthèse des défis techniques résolus en émulateur
+
+| Génération | Symptôme / Contrainte | Cause racine | Solution retenue |
+| :--- | :--- | :--- | :--- |
+| **G2 (GBC)** | Faux site DVs détecté en Banque 2 | Séquence quasi identique appelant `GetScriptByte` au lieu de `Random` | Vérification stricte de la cible `CALL` + recalcul checksum global `0x014E..0x014F` |
+| **G3 (GBA)** | Branchement Thumb `BL` hors portée vers la fin de ROM | ARMv4T Thumb 16-bit sans `BLX imm` sur grande distance | Trampoline `ldr r3, [pc, #...]; bx r3` + filtrage strict `OT_ID_PLAYER_ID` (exclut PNJ) |
+| **G4 (Platine)** | Starters et sauvages non shiny au taux `1/1` | En G4, starters (`0x5498E`) et sauvages (`0x74112`…) passent `otIdType = 0` (`OTID = 0`) ; filtrer `otIdType == 1` les ignorait | Résolution automatique de `*gSaveData → SaveData_GetTrainerInfo() → +0x10` (avec garde `NULL` sur écran titre) et exclusion stricte de `otIdType == 2` (PNJ) |
+| **G4/G5 (NDS)** | Impossible d'agrandir `arm9.bin` via `autoload` ITCM | Sur Platine, seuls 40 octets séparent `arm9.bin` d'`arm9OvlOffset` | Code cave universelle dans les chaînes statiques Lotcheck `[SDK+NINTENDO:` (`0x0BC4` / `0x1050`), hors Secure Area et hors flux BLZ |
+| **G4 (SoulSilver) & G5 (Blanc)** | SoulSilver ne boot pas ; Blanc freeze lors du dialogue avec la mère | `MIi_UncompressBackward` décompresse **en place** dans un buffer RAM unique : compresser jusqu'à `0x4000` provoquait `outPos < inPos` (1 136 o corrompus sur SoulSilver, 24 o à `0x4009` sur Blanc) | Coupure optimale `T = argmax(rawSoFar - cmpSoFar)` garantissant `outPos >= inPos` partout + simulation matérielle `blzDecompressInPlace` avant export |
+| **G6–G7 (3DS)** | Réécrire 2–3,6 Go de `.3ds` impossible en navigateur | Exécutable ARM11 compressé BLZ dans ExeFS | Streaming `File.slice()` sur l'ExeFS uniquement + patch en place de `CoreData::Setup` & `CreateEgg` → export `code.ips` (26–30 o) pour **Azahar / Citra / Luma3DS** |
+
+---
+
+## Roadmap du projet
+
+- [x] **Phase 1 — Socle + G3 GBA Officiels** (Rubis, Saphir, Émeraude, RF, VF — validé émulateur Émeraude FR)
+- [x] **Phase 2 — G2 GBC Officiels** (Or, Argent, Cristal — validé émulateur Cristal FR)
+- [x] **Phase 3 — G4 & G5 NDS Officiels** (DPPl, HGSS, N/B, N2/B2 + streaming `File.slice()` + codec BLZ en place — validé émulateur Platine FR, SoulSilver FR, Blanc FR ; vérifié Blanc 2 / Noir 2)
+- [x] **Phase 4 — G6 & G7 3DS Officiels** (`.3ds` décrypté / `code.bin` → `code.ips` Azahar/Citra/Luma3DS — validé émulateur Pokémon X sur Azahar)
+- [ ] **Phase 5 — Plugins ROM Hacks & Déploiement** (architecture plugins par signature pour hacks majeurs CFRU / Unbound / Renegade Platinum en plus de *Boundless Black 2* déjà fonctionnel, validation G7 Soleil/Lune, déploiement GitHub Pages / Vercel)
+
+---
+
+## Démarrage local
+
+```bash
+npm install
+npm run dev      # Serveur de développement Vite
+npm test         # Suite de tests unitaires (node --test)
+npm run build    # Vérification TypeScript + build de production
+```
+
+*(Sous Windows PowerShell avec politique d'exécution stricte, utiliser `npm.cmd` à la place de `npm`.)*
+
+---
+
+## Structure du projet
+
+```text
+src/
+├── core/
+│   ├── asm/        # Assembleurs Thumb ARMv4T (GBA) et SM83 (GBC)
+│   ├── gba/        # Parser & patcher G3 (CreateBoxMon)
+│   ├── gbc/        # Parser & patcher G2 (DVs + checksum global)
+│   ├── nds/        # Parser NitroFS, codec BLZ in-place, hooks G4/G5
+│   ├── ctr/        # Parser NCSD/NCCH/ExeFS 3DS, patcher ARM11 -> code.ips
+│   ├── ips.ts      # Encodeur IPS standard
+│   └── math.ts     # Calcul exact des relances PID
+├── main.ts         # Interface, streaming File.slice() & inspecteur ASM/Hex
+└── style.css       # Design system sobre (mode clair / fond noir)
+tests/
+└── patcher.test.ts # 8 tests unitaires (G2, G3, G4, G5, 3DS, BLZ, IPS)
+docs/
+├── journal_technique.md
+└── ShinyForge_Journal_Technique.pdf
+```
+
+---
+
+## Avertissement légal
+
+Ce dépôt ne contient **aucune ROM, aucun BIOS et aucun fichier sous copyright**. Tout le traitement s'exécute localement dans le navigateur de l'utilisateur sur ses propres sauvegardes personnelles.

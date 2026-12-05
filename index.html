@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ShinyForge — Patcher PID Pokémon (GBA · 100 % Légal)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">
+          <svg class="brand-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" aria-hidden="true">
+            <rect x="4" y="3" width="16" height="18" rx="1.5" />
+            <line x1="8" y1="7" x2="16" y2="7" />
+            <rect x="8" y="11" width="8" height="6" />
+          </svg>
+          <span class="brand-name">ShinyForge</span>
+        </div>
+
+        <nav class="gen-nav" aria-label="Générations">
+          <span class="gen-item is-active" id="nav-g2">G2 GBC</span>
+          <span class="gen-item is-active" id="nav-g3">G3 GBA</span>
+          <span class="gen-item is-active" id="nav-g45">G4–G5 NDS</span>
+          <span class="gen-item is-active" id="nav-g67">G6–G7 3DS</span>
+        </nav>
+
+        <div class="topbar-actions">
+          <button type="button" id="btn-theme" class="btn-demo" aria-pressed="false">
+            Fond noir
+          </button>
+        </div>
+      </header>
+
+      <main class="shell">
+        <aside class="rail">
+          <section class="block">
+            <div class="block-head">
+              <h2>Cartouche ROM</h2>
+              <span class="hint-inline">Fichier local uniquement</span>
+            </div>
+
+            <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Déposer une ROM GBC, GBA, NDS, 3DS ou code.bin">
+              <input id="file-input" type="file" accept=".gba,.gbc,.gb,.nds,.3ds,.bin" hidden />
+              <svg class="drop-svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" aria-hidden="true">
+                <path d="M12 16V4m0 0-4 4m4-4 4 4" />
+                <path d="M4 16v3h16v-3" />
+              </svg>
+              <p class="drop-title">Dépose <code>.gbc</code>, <code>.gba</code>, <code>.nds</code>, <code>.3ds</code> ou <code>code.bin</code></p>
+              <p class="drop-sub">G2 → G7 (Or/Cristal · Émeraude · Platine/HGSS/NB · X/Y/ROSA/SL/USUL) — 100 % local.</p>
+            </div>
+
+            <dl id="rom-meta" class="meta-list hidden"></dl>
+            <div id="rom-warnings" class="notice-warn hidden" role="alert"></div>
+          </section>
+
+          <section class="block">
+            <div class="block-head">
+              <h2>Taux de shiny cible</h2>
+              <span class="hint-inline">Check vanilla <code>&lt; 8</code> intact</span>
+            </div>
+
+            <div class="presets" role="group" aria-label="Taux prédéfinis">
+              <button type="button" class="preset" data-denom="500">1/500</button>
+              <button type="button" class="preset is-active" data-denom="100">1/100</button>
+              <button type="button" class="preset" data-denom="50">1/50</button>
+              <button type="button" class="preset" data-denom="1">1/1</button>
+              <button type="button" class="preset" id="btn-custom-preset" data-denom="custom">Perso</button>
+            </div>
+
+            <div class="rate-input-wrap">
+              <label for="denom-input" class="field-label">Dénominateur personnalisé</label>
+              <div class="input-group">
+                <span class="input-prefix">1 /</span>
+                <input id="denom-input" type="number" min="1" max="8192" step="1" value="100" />
+              </div>
+            </div>
+
+            <div class="rate-summary">
+              <div class="rate-row">
+                <span>Taux réel obtenu</span>
+                <strong id="actual-rate">1 / 100,4</strong>
+              </div>
+              <div class="rate-row">
+                <span>Tirages PID par rencontre</span>
+                <strong id="roll-count">82</strong>
+              </div>
+              <div class="rate-row">
+                <span>Probabilité exacte</span>
+                <strong id="actual-pct">0,996 %</strong>
+              </div>
+            </div>
+          </section>
+
+          <section class="block block-actions">
+            <p id="ready-banner" class="ready-line hidden">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+              <span>Votre ROM est prête à être téléchargée.</span>
+            </p>
+            <button type="button" id="btn-export-rom" class="btn-primary" disabled>
+              Télécharger la ROM patchée (.gba)
+            </button>
+            <button type="button" id="btn-export-ips" class="btn-secondary" disabled>
+              Exporter uniquement le patch (.ips)
+            </button>
+          </section>
+        </aside>
+
+        <section class="sheet">
+          <div class="sheet-bar">
+            <div class="tabs" role="tablist">
+              <button type="button" class="tab is-active" id="tab-btn-asm" data-tab="asm" role="tab" aria-selected="true">
+                Routine ASM Injectée
+              </button>
+              <button type="button" class="tab" data-tab="diff" role="tab" aria-selected="false">
+                Diff Hexadécimal
+              </button>
+            </div>
+
+            <div class="addr-inline">
+              <span>PRNG <code id="addr-random">—</code></span>
+              <span>Hook <code id="addr-hook">—</code></span>
+              <span>Libre <code id="addr-free">—</code></span>
+              <span>IPS <code id="ips-size">—</code></span>
+            </div>
+          </div>
+
+          <div id="inspector-empty" class="sheet-empty">
+            <p class="empty-lead">Aucune ROM analysée.</p>
+            <p class="empty-sub">
+              Dépose une ROM <code>.gbc</code> ou <code>.gba</code> à gauche pour inspecter le désassemblage et le diff binaire avant téléchargement.
+            </p>
+          </div>
+
+          <div id="tab-asm" class="sheet-scroll hidden">
+            <table class="asm-table">
+              <thead>
+                <tr>
+                  <th>Offset</th>
+                  <th>Octets</th>
+                  <th>Instruction</th>
+                  <th>Commentaire</th>
+                </tr>
+              </thead>
+              <tbody id="asm-body"></tbody>
+            </table>
+          </div>
+
+          <div id="tab-diff" class="sheet-scroll hidden">
+            <div id="diff-body" class="diff-list"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

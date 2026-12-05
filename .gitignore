@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.DS_Store
+Thumbs.db
+*.log
+
+# Never commit ROM dumps, saves, or generated binary patches
+*.gb
+*.gbc
+*.gba
+*.nds
+*.3ds
+*.cci
+*.cia
+*.sav
+*.ips
+*.bin
