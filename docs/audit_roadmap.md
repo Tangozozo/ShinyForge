@@ -1,100 +1,84 @@
-# Audit Technique & Roadmap Complète (G2 → 3DS) — Pokémon Shiny Rate Patcher
+# ShinyForge — Roadmap Complète & Plan d'Action Unifié (v1.1 → v2.0)
 
-> [!IMPORTANT]
-> **Règle d'or du projet : 100 % vrais shiny légaux uniquement (aucun shiny visuel).**
-> On **exclut totalement** les patchs qui modifient le seuil de vérification (`< 8` en G3–G5, `< 16` en G6–G7).
-> Sur **toutes** les générations, le patch agit uniquement sur la **génération** (DVs en G2, relances PID en G3–G7) pour produire des Pokémon **100 % légitimes**, compatibles sauvegardes vanilla, PKHeX et transferts.
-
-> [!TIP]
-> **Plateforme recommandée : Web App 100 % client-side (sans backend).**
-> Traitement intégralement local dans le navigateur (`File` → `Uint8Array` → `Blob`) : testable en un clic par un recruteur, zéro installation, zéro serveur, zéro risque légal.
-
----
-
-## 1. Site Web vs Logiciel Desktop
-
-| Critère | Web App 100 % Client-Side *(Recommandé)* | Logiciel Desktop (Tauri / Electron / Python) |
-| :--- | :--- | :--- |
-| **Impact portfolio** | **Excellent** — lien cliquable, démo immédiate | Moyen — peu de recruteurs installent un `.exe` |
-| **Confidentialité / Légal** | **100 % local** (RAM navigateur) | 100 % local |
-| **GBC (2 Mo) & GBA (16–32 Mo)** | Instantané (< 50 ms) | Instantané |
-| **NDS (128–512 Mo)** | Fluide via **Web Worker** + `File.slice()` | Très rapide |
-| **3DS (1,7–3,6 Go)** | **Via `code.bin` (~5 Mo) ou `File.slice()` → export `code.ips` (Luma3DS / Azahar / Citra)** | Peut aussi manipuler `.3ds`/`.cia` complets |
-
-**Verdict :** Une **Web App statique** couvre **toute la chronologie G2 → 3DS** proprement, à condition d'utiliser `File.slice()` pour la NDS/3DS et l'export **`code.ips` (LayeredFS)** sur 3DS au lieu de réécrire 3,5 Go de ROM en RAM.
+> **État actuel (v1.0 — Socle officiel G2 → G7 opérationnel) :**
+> - **G2 GBC** (Or / Argent / Cristal) — Validé émulateur *(Cristal FR)*
+> - **G3 GBA** (R/S/É / RF/VF) — Validé émulateur *(Émeraude FR)*
+> - **G4 NDS** (DPPl / HGSS) — Validé émulateur *(Platine FR, SoulSilver FR)*
+> - **G5 NDS** (N/B / N2/B2 + *Boundless Black 2*) — Validé émulateur *(Blanc FR)* · vérifié *(Blanc 2 / Noir 2)*
+> - **G6–G7 3DS** (X/Y / ROSA / S/L / US/UL → `code.ips`) — Validé émulateur *(Pokémon X sur Azahar)*
+> - **Qualité actuelle :** 8/8 tests unitaires (`node --test`), build TypeScript strict + Vite, 0 dépendance runtime, dossier technique (`docs/journal_technique.md` + PDF).
 
 ---
 
-## 2. Analyse Technique par Génération (Vrais Shiny Uniquement)
+## Synthèse des priorités (Audits Sécurité/Binaire + Produit/UX fusionnés)
 
-| Gén. | Console & Jeux | Taille | CPU / Format | Mécanisme Shiny Vanilla | Méthode de Patch 100 % Légale | Point d'Attention Critique |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **G2** | **GBC** — Or, Argent, Cristal | 1–2 Mo | SM83 (banques 16 Ko) | DVs (`Def/Spe/Spc=10`, `Atk` bit 1 = 1) → `1/8192` | Hook dans génération DVs : tirage `1/K` → génération directe de DVs shiny légaux | Recalcul obligatoire du **checksum global** (`0x014E..0x014F`) |
-| **G3** | **GBA** — Rubis, Saphir, Émeraude, RF, VF | 16–32 Mo | ARM7TDMI (Thumb 16-bit) | `(TID^SID^PID_lo^PID_hi) < 8` → `1/8192` | Injection routine Thumb en espace libre (`0xFF`) : **boucle de `N` relances PID** | Préserver contraintes PID (nature = `PID % 25`, genre, lettre Zarbi) |
-| **G4** | **NDS** — Diamant, Perle, Platine, HG, SS | 64–128 Mo | ARM9 (Thumb/ARM, NitroFS) | `(TID^SID^PID_lo^PID_hi) < 8` → `1/8192` | Hook de **relances PID** dans `arm9.bin` / overlay de génération (BLZ) | Gestion compression **BLZ** + offsets différents entre DP, Platine et HGSS |
-| **G5** | **NDS** — Noir, Blanc, Noir 2, Blanc 2 | 256–512 Mo | ARM9 (Thumb/ARM, NitroFS) | `(TID^SID^PID_lo^PID_hi) < 8` → `1/8192` | Hook de **relances PID** dans `arm9.bin` (BLZ) — ou patch des compteurs de relances existants sur hacks | Lecture ciblée (`File.slice`) d'`arm9.bin` pour éviter de charger 512 Mo en double |
-| **G6** | **3DS** — X, Y, Rubis Oméga, Saphir Alpha | 1,7–2 Go (`code.bin` ~4 Mo) | ARM11 (ARM 32-bit, ExeFS BLZ) | `(TID^SID^PID_lo^PID_hi) < 16` → `1/4096` | Patch du compteur de **relances PID** dans `code.bin` → export **`code.ips`** | Ne jamais rebuilder le `.3ds`/`.cia` en navigateur ; viser **Luma3DS / Citra / Azahar** (`code.ips`) |
-| **G7** | **3DS** — Soleil, Lune, US, UL | 3–3,6 Go (`code.bin` ~5 Mo) | ARM11 (ARM 32-bit, ExeFS BLZ) | `(TID^SID^PID_lo^PID_hi) < 16` → `1/4096` | Identique G6 : patch des relances PID dans `code.bin` → export **`code.ips`** | Deux builds distincts (S/L vs US/UL) + détection de version de mise à jour (`v1.0`/`v1.2`) |
-
-### Mathématiques des relances PID (G3 → G7)
-Pour un taux cible $p = \frac{1}{K}$ avec probabilité vanilla $p_0$ (`1/8192` en G3–G5, `1/4096` en G6–G7), le nombre total de tirages $R = N + 1$ vaut :
-$$R = \text{round}\left(\frac{\ln(1 - p)}{\ln(1 - p_0)}\right)$$
-- **G3–G5 (`1/8192`)** : `1/512` → 16 tirages (`N=15`) · `1/100` → 82 tirages (`N=81`) · `1/50` → 165 tirages (`N=164`).
-- **G6–G7 (`1/4096`)** : `1/512` → 8 tirages (`N=7`) · `1/100` → 41 tirages (`N=40`) · `1/50` → 83 tirages (`N=82`).
+Les actions sont classées par **urgence réelle** : d'abord ce qui protège l'utilisateur et les ROMs avant toute exposition publique (**P0**), puis la mise en ligne, la fiabilité UX et la couverture officielle (**P1**), puis l'écosystème plugins et la performance (**P2**), et enfin l'extension Switch 1 et la preuve formelle PKHeX (**P3**).
 
 ---
 
-## 3. Jeux Officiels vs ROM Hacks
+## P0 — Durcissement Sécurité, Robustesse Binaire & Garde-fous *(Avant déploiement public)*
 
-- **Priorité 1 — Jeux Officiels** :
-  - Identification fiable par en-tête (`Game Code` / `Title ID` + révision).
-  - Double sécurité : **profils d'offsets vérifiés** (avec assertion sur les octets attendus) + **scanner de signatures ASM** pour supporter automatiquement toutes les langues (`FR`, `US`, `DE`, `ES`, `IT`, `JP`) et révisions.
-- **Priorité 2 — ROM Hacks** :
-  - Architecture à **plugins de détection** séparés du cœur :
-    - *G2 :* hacks basés sur `pokecrystal` / `pokegold` (Crystal Clear, Polished Crystal…).
-    - *G3 :* hacks binaires vanilla-based + détecteurs dédiés CFRU/DPE et `pokeemerald`-decomp.
-    - *G4/G5 :* détecteurs de sections custom/autoload (ex. **Boundless Black 2**, Renegade Platinum, Blaze Black 2).
-    - *G6/G7 :* compatibilité directe avec les hacks RomFS (Rutile Ruby, Photonic Sun…) tant que `code.bin` reste compatible, ou détection de hooks custom.
-
----
-
-## 4. Architecture Cible
-
-```mermaid
-flowchart LR
-    A["Drop ROM (.gbc / .gba / .nds / code.bin / .3ds)"] --> B["Format & Header Parser (File.slice)"]
-    B --> C{"Détecteur"}
-    C -->|"1. Officiel connu"| D["Profil vérifié (G2 → G7)"]
-    C -->|"2. Autre langue / révision"| E["Scanner de signatures ASM"]
-    C -->|"3. ROM Hack connu"| F["Plugin Framework"]
-    D --> G["Moteur de Patch Légal (DVs / Relances PID)"]
-    E --> G
-    F --> G
-    G --> H["Vérificateur (Diff + Checksum / BLZ Round-Trip)"]
-    H --> I["Hex & ASM Diff Viewer + Export (ROM ou .ips)"]
-```
-
-### Ce qui fera la différence sur ton portfolio
-1. **Hex & ASM Diff Viewer** : affiche les octets avant/après, les instructions assembleur injectées et la probabilité exacte calculée.
-2. **Mode « Démo sans ROM »** : ROMs synthétiques minimales en mémoire (G2/G3/NDS) pour permettre à un recruteur de tout tester sans posséder de ROM.
-3. **Export double** : ROM patchée (G2–G5) **et** patch léger `.ips` (légalement partageable, obligatoire pour 3DS Luma3DS/Azahar).
-4. **Tests unitaires automatisés** sur chaque moteur (parsers, checksum GBC, codec BLZ, formules de relance, intégrité binaire).
+| # | Domaine | Problème / Besoin | Livrable concret |
+| :-: | :--- | :--- | :--- |
+| **0.1** | **AppSec / XSS** | `romMeta.innerHTML` et `romWarnings.innerHTML` interpolent des chaînes ASCII issues des en-têtes ROM (`0x20..0x7E`, dont `< > " '`) | Remplacer tous les `innerHTML` dans `src/main.ts` par des nœuds DOM (`textContent`) ou un `escapeHtml()` systématique (y compris inspecteur ASM/Diff) |
+| **0.2** | **Codec BLZ** | Risque de *Decompression Bomb* (`incLen` 32-bit jusqu'à 4 Go), lectures/écritures OOB silencieuses (`inPos < start`, `refPos >= out.length`), underflow `incLen < 0` si bloc incompressible | Borner `comp.length + incLen <= maxOutBytes` (16 Mo NDS / 32 Mo 3DS), valider `inPos`, `outPos`, `refPos`, vérifier `outPos === start` en fin de flux et rejeter `totalLen > dec.length` dans `blzCompress` |
+| **0.3** | **NDS / Faux positif** | `Pattern 3` (`?? 25 f6 e7`, 3 octets) est testé *avant* les hooks officiels G4/G5 (risque de corruption d'une ROM vanilla) + `getSubOff` non borné dans `findGen4SaveDataInfo` | Exiger ≥ 8–12 octets de contexte sur Pattern 3 (ou le conditionner à Pattern 1/2) et vérifier `getSubOff <= arm9Dec.length` |
+| **0.4** | **IPS & Export NDS** | `EOF` (`0x454F46`) non vérifié sur les chunks découpés, pas de contrôle `off + len <= 0xFFFFFF`, risque d'insertion si hunks NDS se chevauchent, `URL.revokeObjectURL` synchrone | Vérifier `off < 0 || off + len > 0xFFFFFF` et `recOff === 0x454F46` dans la boucle de `src/core/ips.ts` ; lever une erreur sur chevauchement dans `buildStreamingNdsBlob` ; différer `URL.revokeObjectURL` (`setTimeout` 60 s) |
+| **0.5** | **Confidentialité & CSP** | Google Fonts externe dans `index.html` (requête réseau tierce contraire au « 100 % local ») et absence de CSP | Auto-héberger IBM Plex (ou polices système), ajouter une CSP stricte (`default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'`), mettre à jour Vite `6.x` |
+| **0.6** | **Garde-fous d'entrée** | `file.arrayBuffer()` sans limite de taille sur `.bin`/extensions inconnues ; tranche fixe 64 Ko pour `.3ds` ; `codeSizeInFile` non borné | Contrôler `file.size` avant lecture complète (≤ 32 Mo GBC/GBA, ≤ 16 Mo `code.bin`), parser `.3ds` en 2 tranches dynamiques (NCSD → NCCH → ExHeader/ExeFS) et valider `codeOffset + codeSize <= fileSize` |
 
 ---
 
-## 5. Roadmap Complète (5 Phases)
+## P1 — Déploiement Public, UX à Fort Impact & Couverture Officielle 100 %
 
-| Phase | Générations & Cibles | Livrables Clés | Risque Principal & Mitigation |
-| :--- | :--- | :--- | :--- |
-| **Phase 1 — Socle + G3 Officiels (GBA)** | Rubis, Saphir, Émeraude, Rouge Feu, Vert Feuille (FR/US/EU/JP) | Architecture modulaire, parser GBA, injection Thumb de **relance PID légale** (taux libre), UI + Hex Diff + Mode Démo, tests unitaires | Préservation des contraintes PID (nature/genre) + espace libre variable selon langue → scanner d'espace libre `0xFF` + vérification avant écriture |
-| **Phase 2 — G2 Officiels (GBC)** | Or, Argent, Cristal (FR/US/EU/JP) | Parser GBC, hook génération **DVs shiny légaux** (`1/K`), recalcul checksum global `0x014E`, tests unitaires | Décalages d'adresses entre langues → scanner de signatures SM83 + assertions |
-| **Phase 3 — G4 & G5 Officiels (NDS)** | DPPl, HGSS, Noir/Blanc 1 & 2 | Web Worker, parser NitroFS (`File.slice`), codec **BLZ** en JS/TS, relances PID légales, vérification round-trip | Mémoire sur ROMs 512 Mo → ne charger en RAM que le header + `arm9.bin` (~600 Ko) et reconstruire en streaming |
-| **Phase 4 — G6 & G7 Officiels (3DS)** | X/Y, ROSA, Soleil/Lune, US/UL | Parser `code.bin` (et lecture ExeFS `.3ds` décrypté), codec BLZ 3DS, patch relances PID, export **`code.ips` (Luma3DS / Azahar / Citra)** | Fichiers `.3ds` chiffrés ou mises à jour v1.2 → détecter le chiffrement proprement et guider l'utilisateur sur l'extraction `code.bin` |
-| **Phase 5 — ROM Hacks & Polish Portfolio** | Hacks G2–G7 (dont **Boundless Black 2**, CFRU, decomp…) | Système de plugins de détection, export `.ips`/`.bps` universel, documentation technique + déploiement GitHub Pages / Vercel | Évolution des ROM hacks → détection par signature binaire, jamais par nom de fichier |
+### Phase 5 — Déploiement, CI & Finitions UX (Fort impact / Faible friction)
+- **CI & GitHub Pages / Vercel** : workflow GitHub Actions (`node --test` + `tsc --noEmit && vite build`), déploiement live (`base: './'` ou `'/ShinyForge/'`), en-têtes sécurité (`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`), badge démo + captures sombre/clair dans `README.md`.
+- **Résumé « Avant / Après » & Guide d'installation par émulateur** : afficher SHA-256 tronqué d'entrée/sortie, nombre d'octets modifiés, et panneau dépliable contextuel selon la cible détectée (*mGBA / SameBoy*, *melonDS / DeSmuME*, *Azahar / Citra / Luma3DS* avec chemin exact `load/mods/<TITLE_ID>/code.ips` et avertissement sur les mises à jour `v1.1–v1.5` de `code.bin`).
+- **Contrôle du taux affiné & transparence** :
+  - Presets rapides (`1/8192`, `1/4096`, `1/512`, `1/100`, `1/50`, `1/1` test) + affichage de la **moyenne de rencontres** et du **taux réel encodé** (corriger l'affichage 3DS pour refléter `res.encodedRolls` et non `plan.totalRolls`).
+  - Avertissement clair en mode `1/1` (latence GBA possible et risque de softlock sur Pokémon shiny-locked tant que non vérifié).
+  - Débounce 200 ms sur `#denom-input` et persistance `localStorage` des préférences (thème, dernier taux/presets).
+- **Correctifs ciblés cœur G2/G5** : corriger la collision de stubs GBC par banque (curseur par banque + `randomCpuAddr` dans `stubKey`), durcir l'heuristique de titre GBC (`title.includes('OR')`), assouplir le scan `-0xB0` en fenêtre bornée dans `findGen5OfficialHook`.
+
+### Phase 6 — Validation 100 % Officielle (G3 RS/FRLG, G4 DP, G6 ROSA, G7 S/L & US/UL)
+- **3DS G6/G7** : valider en émulateur **ROSA**, **Soleil/Lune** et **Ultra-Soleil/Ultra-Lune** (`IsRareColor` fallback dynamique sans `-20` figé, `CoreData::Setup`, `CreateEgg`, et vérification du flux `rareType == NO_RARE` en mode `1/1` contre tout softlock). Supporter l'auto-détection BLZ sur `code.bin` autonome.
+- **GBA G3 & NDS G4** : vérifier les registres/offsets de `CreateBoxMon` sur **Rubis/Saphir** et **Rouge Feu/Vert Feuille** (vs Émeraude), ainsi que `SaveData_Ptr` / `TrainerInfo[+0x10]` sur **Diamant/Perle** (EUR/USA/JPN).
+- **Suite de tests négatifs & fuzzing** (`tests/patcher.test.ts`) : bombe BLZ (`incLen = 0xFFFFFFFF`), BLZ tronqué/OOB, IPS `EOF` sur chunk 2 et `> 16 Mo`, en-têtes ROM contenant du HTML (`<svg/onload=...>`), détection de chevauchement de hunks.
 
 ---
 
-## 6. Deux choix à valider avant de lancer la Phase 1
+## P2 — Écosystème Plugins ROM Hacks, Performance & Workflow Avancé
 
-1. **Stack technique :** **Vite + TypeScript** (très valorisant pour un portfolio, typage fort pour manipuler des buffers/offsets) ou **JS natif (ES Modules, zéro build)** ?
-2. **Ordre de départ :** on démarre bien par la **Phase 1 (Socle + G3 GBA Officiels)** comme prévu ?
+### Phase 7 — Architecture Plugins ROM Hacks par Signature (`src/core/plugins/`)
+- **Format déclaratif de plugins** (`RomPatchPlugin` : métadonnées, patterns d'octets avec masques wildcard `??`, priorité, détection d'idempotence « déjà patché » et vérification de code cave libre).
+- **Cibles prioritaires** : migration de *Boundless Black 2* en plugin, puis **CFRU** (*Pokémon Unbound*, *Radical Red*), **`pokeemerald`-decomp**, **Renegade Platinum / Sacred Gold**, **Blaze Black 2 / Volt White 2**.
+- **Support Overlays NDS (table Y9 / FAT)** via `File.slice()` pour les hacks et mécaniques résidant hors `arm9.bin`.
+- **Diagnostic anonyme sur ROM non reconnue** : afficher quelles signatures ont matché/échoué (PRNG, CheckShiny, Hook, FreeSpace) et proposer un bouton « Copier le rapport technique anonyme » (en-tête, taille, SHA-256, plateforme — zéro donnée de sauvegarde) pour ouvrir une issue GitHub.
+
+### Phase 8 — Web Worker, Export `.bps` & Granularité des Rencontres
+- **Web Worker** (`src/workers/patch.worker.ts`) : déporter la décompression/recompression BLZ (avec *lazy matching* léger pour gagner 1–3 % de compression), le scan de signatures et le calcul SHA-256 hors du thread UI (0 ms de freeze).
+- **Export `.bps` (Beat Patch System)** (`src/core/bps.ts`) : lever la limite 16 Mo du format `.ips` pour les hacks GBA 32 Mo (CFRU/Unbound) et les ROMs NDS.
+- **Granularité par source de rencontre (uniquement là où les hooks sont distincts et sains)** :
+  - G2 GBC : toggles indépendants *Sauvages* (`BattleRandom`) / *Starters & Dons* (`Random`) / *Œufs* (`InitEgg`).
+  - G6–G7 3DS : toggles indépendants *Rencontres & Fixes* (`CoreData::Setup`) / *Œufs* (`CreateEgg`).
+  - Mode « Vérification seule » (inspecter une ROM ou un patch déjà appliqué sans regénérer d'export).
+
+---
+
+## P3 — Extension Switch 1 (G8–G9) & Validation Légalité PKHeX
+
+### Phase 9 — G8 & G9 Nintendo Switch 1 (dont *Légendes*)
+- Parser **NSO** (`exefs/main`, ~20–60 Mo, décompression LZ4 client-side, extraction du Build ID) sans jamais manipuler de `.xci`/`.nsp` ni `prod.keys`.
+- Scanner ARM64 (AArch64) des boucles de relances PID (`1/4096`, seuil `< 16` intact) → export **`<BUILD_ID>.ips` (IPS32)** et **`.pchtxt`** pour Atmosphère / Ryujinx / Eden (*LGPE*, *SwSh*, *BDSP*, *Légendes : Arceus*, *SV*, *Légendes : Z-A*).
+
+### Phase 10 — Audit Légalité PKHeX & Préservation RNG
+- Valider systématiquement les Pokémon générés (G2 → G9) dans **PKHeX** (corrélation PID/IV Méthode 1 en G3/G4, impact Synchro / Joli Sourire / Pierre Stase, œufs G5–G7, XORoshiro128+ Switch).
+- Documenter ou préserver la nature (`pid % 25`) sur les hooks G3/G4 où l'appelant impose une contrainte de nature.
+
+---
+
+## Hors Périmètre Volontaire (Ce qu'on évite)
+- **Décryptage `.3ds`/`.cia`/`.xci`/`.nsp` côté navigateur** : hors périmètre légal et technique (clés propriétaires) ; on reste sur ROMs décryptées ou binaires extraits (`code.bin` / `exefs/main`).
+- **Patchs visuels (`< 8` / `< 16` modifiés)** : exclus définitivement — ShinyForge garantit 100 % de vrais shiny légaux.
+- **Promesse « 1/1 garanti sur tous les scripts/événements »** : ne pas forcer les shiny-locks ni les événements à PID/DVs codés en dur (risque de softlock ou d'illégalité PKHeX).
+- **Granularité artificielle en G3/G4/G5** : en G3 (`CreateBoxMon`), G4 (`BoxPokemon_InitWith`) et G5 (`CalcPID`), un point central unique traite la majorité des sources ; ne pas multiplier des hooks fragiles là où un seul hook propre suffit.
