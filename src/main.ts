@@ -4,7 +4,8 @@ import type { AssembledStub } from './core/asm/thumb.ts';
 import {
   analyze3dsCode,
   decompress3dsCodeIfNeeded,
-  parse3dsHeader,
+  MAX_3DS_CODE_BYTES,
+  parse3dsHeaderFromSlices,
   patch3dsCode,
   type CtrAnalysis,
   type CtrContainerInfo,
@@ -90,13 +91,16 @@ function fmtSize(n: number): string {
   return n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} Mo` : `${(n / 1024).toFixed(0)} Ko`;
 }
 
+const MAX_GB_GBA_BYTES = 32 * 1024 * 1024;
+const MAX_NDS_ARM9_BYTES = 16 * 1024 * 1024;
+
 function triggerDownloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 // Assemble a patched NDS Blob via File.slice() without copying 512 MB into RAM
@@ -105,12 +109,53 @@ function buildStreamingNdsBlob(file: File, hunks: PatchHunk[]): Blob {
   const parts: BlobPart[] = [];
   let cursor = 0;
   for (const h of sorted) {
+    if (h.offset < cursor) {
+      throw new Error(`Chevauchement de hunks NDS à 0x${h.offset.toString(16)} (< 0x${cursor.toString(16)}).`);
+    }
     if (h.offset > cursor) parts.push(file.slice(cursor, h.offset));
     parts.push(h.after.buffer.slice(h.after.byteOffset, h.after.byteOffset + h.after.byteLength) as ArrayBuffer);
     cursor = h.offset + h.after.length;
   }
   if (cursor < file.size) parts.push(file.slice(cursor));
   return new Blob(parts, { type: 'application/octet-stream' });
+}
+
+function renderMetaRows(rows: { label: string; value: string; isCode?: boolean }[]) {
+  const frag = document.createDocumentFragment();
+  for (const row of rows) {
+    const div = document.createElement('div');
+    div.className = 'meta-row';
+    const dt = document.createElement('dt');
+    dt.textContent = row.label;
+    const dd = document.createElement('dd');
+    if (row.isCode) {
+      const code = document.createElement('code');
+      code.textContent = row.value;
+      dd.appendChild(code);
+    } else {
+      dd.textContent = row.value;
+    }
+    div.append(dt, dd);
+    frag.appendChild(div);
+  }
+  romMeta.replaceChildren(frag);
+  romMeta.classList.remove('hidden');
+}
+
+function renderWarnings(warnings: string[]) {
+  if (warnings.length === 0) {
+    romWarnings.replaceChildren();
+    romWarnings.classList.add('hidden');
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  for (const w of warnings) {
+    const div = document.createElement('div');
+    div.textContent = w;
+    frag.appendChild(div);
+  }
+  romWarnings.replaceChildren(frag);
+  romWarnings.classList.remove('hidden');
 }
 
 function updateRatePreview() {
@@ -226,31 +271,47 @@ function renderPatchViews(patch: ActivePatch) {
   tabAsm.classList.toggle('hidden', activeTab !== 'asm');
   tabDiff.classList.toggle('hidden', activeTab !== 'diff');
 
-  asmBody.innerHTML = patch.stub.lines
-    .map(
-      (line) => `
-      <tr>
-        <td class="col-off">0x${line.offset.toString(16).toUpperCase().padStart(6, '0')}</td>
-        <td class="col-hex">${line.hex}</td>
-        <td class="col-mnem">${line.mnemonic}</td>
-        <td class="col-cmt">${line.comment ? `; ${line.comment}` : ''}</td>
-      </tr>`
-    )
-    .join('');
+  const asmFrag = document.createDocumentFragment();
+  for (const line of patch.stub.lines) {
+    const tr = document.createElement('tr');
+    const tdOff = document.createElement('td');
+    tdOff.className = 'col-off';
+    tdOff.textContent = `0x${line.offset.toString(16).toUpperCase().padStart(6, '0')}`;
+    const tdHex = document.createElement('td');
+    tdHex.className = 'col-hex';
+    tdHex.textContent = line.hex;
+    const tdMnem = document.createElement('td');
+    tdMnem.className = 'col-mnem';
+    tdMnem.textContent = line.mnemonic;
+    const tdCmt = document.createElement('td');
+    tdCmt.className = 'col-cmt';
+    tdCmt.textContent = line.comment ? `; ${line.comment}` : '';
+    tr.append(tdOff, tdHex, tdMnem, tdCmt);
+    asmFrag.appendChild(tr);
+  }
+  asmBody.replaceChildren(asmFrag);
 
-  diffBody.innerHTML = patch.hunks
-    .map(
-      (hunk) => `
-      <div class="diff-section">
-        <div class="diff-header">
-          <span>${hunk.label}</span>
-          <code>0x${hunk.offset.toString(16).toUpperCase().padStart(6, '0')} · ${hunk.after.length} octets</code>
-        </div>
-        <div class="diff-line diff-del">- ${fmtBytes(hunk.before)}</div>
-        <div class="diff-line diff-add">+ ${fmtBytes(hunk.after)}</div>
-      </div>`
-    )
-    .join('');
+  const diffFrag = document.createDocumentFragment();
+  for (const hunk of patch.hunks) {
+    const sec = document.createElement('div');
+    sec.className = 'diff-section';
+    const hdr = document.createElement('div');
+    hdr.className = 'diff-header';
+    const span = document.createElement('span');
+    span.textContent = hunk.label;
+    const code = document.createElement('code');
+    code.textContent = `0x${hunk.offset.toString(16).toUpperCase().padStart(6, '0')} · ${hunk.after.length} octets`;
+    hdr.append(span, code);
+    const del = document.createElement('div');
+    del.className = 'diff-line diff-del';
+    del.textContent = `- ${fmtBytes(hunk.before)}`;
+    const add = document.createElement('div');
+    add.className = 'diff-line diff-add';
+    add.textContent = `+ ${fmtBytes(hunk.after)}`;
+    sec.append(hdr, del, add);
+    diffFrag.appendChild(sec);
+  }
+  diffBody.replaceChildren(diffFrag);
 }
 
 async function handleFile(file: File) {
@@ -271,8 +332,10 @@ async function handleFile(file: File) {
       let info: CtrContainerInfo;
       let codeDec: Uint8Array;
       if (/\.3ds$/i.test(file.name)) {
-        const headBuf = new Uint8Array(await file.slice(0, Math.min(file.size, 0x10000)).arrayBuffer());
-        info = parse3dsHeader(headBuf, file.size);
+        info = await parse3dsHeaderFromSlices(
+          async (start, end) => new Uint8Array(await file.slice(start, end).arrayBuffer()),
+          file.size
+        );
         if (info.encrypted) {
           codeDec = new Uint8Array(0);
         } else {
@@ -282,6 +345,9 @@ async function handleFile(file: File) {
           codeDec = decompress3dsCodeIfNeeded(codeRaw, info.codeCompressed);
         }
       } else {
+        if (file.size > MAX_3DS_CODE_BYTES) {
+          throw new Error(`Fichier code.bin trop volumineux (${fmtSize(file.size)} > 32 Mo).`);
+        }
         const raw = new Uint8Array(await file.arrayBuffer());
         info = {
           sourceKind: 'code.bin',
@@ -302,24 +368,23 @@ async function handleFile(file: File) {
 
       const { isRareColorOffset, sites, warnings } = ctrAnalysis;
       const tid = info.titleId ? info.titleId.toUpperCase() : 'TITLE_ID';
-      romMeta.innerHTML = `
-        <div class="meta-row"><dt>Console</dt><dd>G${info.gen ?? '6/7'} · Nintendo 3DS</dd></div>
-        <div class="meta-row"><dt>Jeu détecté</dt><dd>${info.gameName ?? info.productCode ?? 'code.bin'}</dd></div>
-        <div class="meta-row"><dt>Title ID</dt><dd><code>${tid}</code></dd></div>
-        <div class="meta-row"><dt>Dossier mod</dt><dd><code>load/mods/${tid}/code.ips</code></dd></div>
-      `;
-      romMeta.classList.remove('hidden');
+      renderMetaRows([
+        { label: 'Console', value: `G${info.gen ?? '6/7'} · Nintendo 3DS` },
+        { label: 'Jeu détecté', value: info.gameName ?? info.productCode ?? 'code.bin' },
+        { label: 'Title ID', value: tid, isCode: true },
+        { label: 'Dossier mod', value: `load/mods/${tid}/code.ips`, isCode: true },
+      ]);
       addrRandom.textContent = isRareColorOffset !== null ? `IsRare ${fmtHexAddr(isRareColorOffset)}` : '—';
       addrHook.textContent = sites.length > 0 ? `${sites.length} boucle(s)` : 'Non trouvé';
       addrFree.textContent = 'En place (code.ips)';
-      if (warnings.length > 0) {
-        romWarnings.innerHTML = warnings.map((w) => `<div>${w}</div>`).join('');
-        romWarnings.classList.remove('hidden');
-      }
+      renderWarnings(warnings);
     } else if (/\.nds$/i.test(file.name)) {
       loadedKind = 'nds';
       const hdrBuf = new Uint8Array(await file.slice(0, 0x200).arrayBuffer());
       const header = parseNdsHeader(hdrBuf, file.size);
+      if (header.arm9Size > MAX_NDS_ARM9_BYTES) {
+        throw new Error(`Binaire ARM9 NDS trop volumineux (${fmtSize(header.arm9Size)} > 16 Mo).`);
+      }
       const arm9Buf = new Uint8Array(
         await file.slice(header.arm9Offset, header.arm9Offset + header.arm9Size).arrayBuffer()
       );
@@ -328,13 +393,12 @@ async function handleFile(file: File) {
       ndsAnalysis = analyzeNdsArm9(header, arm9Buf);
 
       const { arm9Compressed, isShinyOffset, officialHook, rerollSites, warnings } = ndsAnalysis;
-      romMeta.innerHTML = `
-        <div class="meta-row"><dt>Console</dt><dd>G${header.gen ?? '4/5'} · Nintendo DS</dd></div>
-        <div class="meta-row"><dt>Jeu détecté</dt><dd>${header.gameName ?? header.title}</dd></div>
-        <div class="meta-row"><dt>ARM9</dt><dd>${arm9Compressed ? 'BLZ compressé' : 'Non compressé'} (${fmtSize(header.arm9Size)})</dd></div>
-        <div class="meta-row"><dt>Taille ROM</dt><dd>${fmtSize(header.sizeBytes)}</dd></div>
-      `;
-      romMeta.classList.remove('hidden');
+      renderMetaRows([
+        { label: 'Console', value: `G${header.gen ?? '4/5'} · Nintendo DS` },
+        { label: 'Jeu détecté', value: header.gameName ?? header.title },
+        { label: 'ARM9', value: `${arm9Compressed ? 'BLZ compressé' : 'Non compressé'} (${fmtSize(header.arm9Size)})` },
+        { label: 'Taille ROM', value: fmtSize(header.sizeBytes) },
+      ]);
       addrRandom.textContent = officialHook
         ? fmtHexAddr(officialHook.rngAddr, 8)
         : isShinyOffset !== null
@@ -349,11 +413,11 @@ async function handleFile(file: File) {
         ? `${fmtHexAddr(officialHook.caveDecompOffset)} (${officialHook.caveSize} o)`
         : 'En place (BLZ)';
 
-      if (warnings.length > 0) {
-        romWarnings.innerHTML = warnings.map((w) => `<div>${w}</div>`).join('');
-        romWarnings.classList.remove('hidden');
-      }
+      renderWarnings(warnings);
     } else {
+      if (file.size > MAX_GB_GBA_BYTES) {
+        throw new Error(`Fichier trop volumineux pour une ROM GBC/GBA (${fmtSize(file.size)} > 32 Mo).`);
+      }
       const bytes = new Uint8Array(await file.arrayBuffer());
       loadedBytes = bytes;
       const isGbc =
@@ -364,38 +428,30 @@ async function handleFile(file: File) {
       if (loadedKind === 'gbc') {
         gbcAnalysis = analyzeGbcRom(bytes);
         const { header, randomCpuAddr, sites, warnings } = gbcAnalysis;
-        romMeta.innerHTML = `
-          <div class="meta-row"><dt>Console</dt><dd>G2 · Game Boy Color</dd></div>
-          <div class="meta-row"><dt>Jeu détecté</dt><dd>${header.gameName ?? header.title}</dd></div>
-          <div class="meta-row"><dt>Sites DVs</dt><dd>${sites.length} hook(s)</dd></div>
-          <div class="meta-row"><dt>Taille</dt><dd>${fmtSize(header.sizeBytes)}</dd></div>
-        `;
-        romMeta.classList.remove('hidden');
+        renderMetaRows([
+          { label: 'Console', value: 'G2 · Game Boy Color' },
+          { label: 'Jeu détecté', value: header.gameName ?? header.title },
+          { label: 'Sites DVs', value: `${sites.length} hook(s)` },
+          { label: 'Taille', value: fmtSize(header.sizeBytes) },
+        ]);
         addrRandom.textContent =
           randomCpuAddr !== null ? `$${randomCpuAddr.toString(16).toUpperCase().padStart(4, '0')}` : 'Non trouvé';
         addrHook.textContent = sites.length > 0 ? fmtHexAddr(sites[0].offset) : 'Non trouvé';
         addrFree.textContent = sites.length > 0 ? fmtHexAddr(sites[0].freeSpaceOffset) : 'Non trouvé';
-        if (warnings.length > 0) {
-          romWarnings.innerHTML = warnings.map((w) => `<div>${w}</div>`).join('');
-          romWarnings.classList.remove('hidden');
-        }
+        renderWarnings(warnings);
       } else {
         gbaAnalysis = analyzeGbaRom(bytes);
         const { header, randomOffset, hookOffset, freeSpaceOffset, warnings } = gbaAnalysis;
-        romMeta.innerHTML = `
-          <div class="meta-row"><dt>Console</dt><dd>G3 · Game Boy Advance</dd></div>
-          <div class="meta-row"><dt>Jeu détecté</dt><dd>${header.gameName ?? header.title}</dd></div>
-          <div class="meta-row"><dt>Game Code</dt><dd>${header.gameCode} · ${header.region} (v1.${header.version})</dd></div>
-          <div class="meta-row"><dt>Taille</dt><dd>${fmtSize(header.sizeBytes)}</dd></div>
-        `;
-        romMeta.classList.remove('hidden');
+        renderMetaRows([
+          { label: 'Console', value: 'G3 · Game Boy Advance' },
+          { label: 'Jeu détecté', value: header.gameName ?? header.title },
+          { label: 'Game Code', value: `${header.gameCode} · ${header.region} (v1.${header.version})` },
+          { label: 'Taille', value: fmtSize(header.sizeBytes) },
+        ]);
         addrRandom.textContent = fmtHexAddr(randomOffset);
         addrHook.textContent = fmtHexAddr(hookOffset);
         addrFree.textContent = fmtHexAddr(freeSpaceOffset);
-        if (warnings.length > 0) {
-          romWarnings.innerHTML = warnings.map((w) => `<div>${w}</div>`).join('');
-          romWarnings.classList.remove('hidden');
-        }
+        renderWarnings(warnings);
       }
     }
   } catch (err) {

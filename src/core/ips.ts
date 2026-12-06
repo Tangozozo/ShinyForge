@@ -13,34 +13,43 @@ export function encodeIpsPatch(hunks: PatchHunk[], originalRom: Uint8Array): Uin
   const chunks: Uint8Array[] = [new Uint8Array([0x50, 0x41, 0x54, 0x43, 0x48])]; // "PATCH"
 
   for (const hunk of hunks) {
-    let off = hunk.offset;
-    let data = hunk.after;
+    const off = hunk.offset;
+    const data = hunk.after;
 
-    if (off > 0xffffff) {
-      throw new Error(`Offset 0x${off.toString(16)} dépasse la limite 16 Mo du format IPS.`);
+    if (off < 0 || off + data.length > 0xffffff) {
+      throw new Error(`Offset 0x${off.toString(16)} (${data.length} o) dépasse la limite 16 Mo du format IPS.`);
     }
 
-    // Standard IPS edge-case: if offset equals 0x454F46 ("EOF"), step back 1 byte.
-    if (off === EOF_MARKER && off > 0) {
-      off -= 1;
-      const extended = new Uint8Array(data.length + 1);
-      extended[0] = originalRom[off];
-      extended.set(data, 1);
-      data = extended;
-    }
+    // Split into <= 0xFFFF byte records; step back 1 byte if any record offset hits "EOF" (0x454F46).
+    let pos = 0;
+    while (pos < data.length) {
+      let recOff = off + pos;
+      let maxChunk = 0xffff;
+      let prependByte: number | null = null;
 
-    // Split into <= 0xFFFF byte records
-    for (let pos = 0; pos < data.length; pos += 0xffff) {
-      const slice = data.subarray(pos, Math.min(data.length, pos + 0xffff));
-      const recOff = off + pos;
-      const rec = new Uint8Array(5 + slice.length);
+      if (recOff === EOF_MARKER && recOff > 0) {
+        recOff -= 1;
+        prependByte = pos > 0 ? data[pos - 1] : (originalRom[recOff] ?? 0);
+        maxChunk = 0xfffe;
+      }
+
+      const take = Math.min(data.length - pos, maxChunk);
+      const slice = data.subarray(pos, pos + take);
+      const recLen = take + (prependByte !== null ? 1 : 0);
+      const rec = new Uint8Array(5 + recLen);
       rec[0] = (recOff >> 16) & 0xff;
       rec[1] = (recOff >> 8) & 0xff;
       rec[2] = recOff & 0xff;
-      rec[3] = (slice.length >> 8) & 0xff;
-      rec[4] = slice.length & 0xff;
-      rec.set(slice, 5);
+      rec[3] = (recLen >> 8) & 0xff;
+      rec[4] = recLen & 0xff;
+      if (prependByte !== null) {
+        rec[5] = prependByte;
+        rec.set(slice, 6);
+      } else {
+        rec.set(slice, 5);
+      }
       chunks.push(rec);
+      pos += take;
     }
   }
 

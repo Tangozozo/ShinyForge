@@ -51,7 +51,13 @@ export function isArm9BlzCompressed(arm9: Uint8Array, arm9RamAddr: number): bool
   return mp.value === ((arm9RamAddr + arm9.length) >>> 0);
 }
 
-export function blzDecompress(comp: Uint8Array, trackOffsets?: Set<number>): BlzDecompressResult {
+const DEFAULT_MAX_BLZ_OUT = 16 * 1024 * 1024;
+
+export function blzDecompress(
+  comp: Uint8Array,
+  trackOffsets?: Set<number>,
+  maxOutBytes = DEFAULT_MAX_BLZ_OUT
+): BlzDecompressResult {
   if (comp.length < 12) {
     throw new Error('Flux BLZ invalide (trop court).');
   }
@@ -65,12 +71,17 @@ export function blzDecompress(comp: Uint8Array, trackOffsets?: Set<number>): Blz
     throw new Error('En-tête BLZ invalide.');
   }
 
-  const out = new Uint8Array(comp.length + incLen);
+  const outLen = comp.length + incLen;
+  if (outLen > maxOutBytes) {
+    throw new Error(`Flux BLZ décompressé trop volumineux (${outLen} > ${maxOutBytes} octets).`);
+  }
+
+  const out = new Uint8Array(outLen);
   const start = comp.length - cmpLen;
   out.set(comp.subarray(0, start), 0);
 
   let inPos = comp.length - hdrLen;
-  let outPos = comp.length + incLen;
+  let outPos = outLen;
 
   const literalMap = new Map<number, number>();
   const referenced = new Set<number>();
@@ -81,17 +92,29 @@ export function blzDecompress(comp: Uint8Array, trackOffsets?: Set<number>): Blz
     for (let bit = 0; bit < 8; bit++) {
       if (inPos <= start) break;
       if ((flags & 0x80) !== 0) {
+        if (inPos - 2 < start) {
+          throw new Error('Flux BLZ tronqué (référence arrière incomplète).');
+        }
         inPos -= 2;
         const val = (comp[inPos + 1] << 8) | comp[inPos];
         const length = (val >> 12) + 3;
         const disp = (val & 0xfff) + 3;
         for (let k = 0; k < length; k++) {
+          if (outPos <= start) {
+            throw new Error('Débordement BLZ (écriture avant le début du bloc).');
+          }
           outPos--;
           const refPos = outPos + disp;
+          if (refPos >= outLen) {
+            throw new Error('Référence BLZ hors limites.');
+          }
           out[outPos] = out[refPos];
           if (trackOffsets?.has(refPos)) referenced.add(refPos);
         }
       } else {
+        if (outPos <= start) {
+          throw new Error('Débordement BLZ (littéral hors limites).');
+        }
         inPos--;
         outPos--;
         out[outPos] = comp[inPos];
@@ -101,6 +124,10 @@ export function blzDecompress(comp: Uint8Array, trackOffsets?: Set<number>): Blz
       }
       flags = (flags << 1) & 0xff;
     }
+  }
+
+  if (outPos !== start) {
+    throw new Error(`Flux BLZ corrompu (position finale 0x${outPos.toString(16)} != 0x${start.toString(16)}).`);
   }
 
   return { data: out, literalMap, referenced };
@@ -205,6 +232,9 @@ export function blzCompress(dec: Uint8Array, startOff = 0x4000): Uint8Array {
   const hdrLen = 8 + padLen;
   const cmpLen = cmpBodyLen + hdrLen;
   const incLen = dec.length - totalLen;
+  if (incLen < 0 || cmpLen > 0xffffff) {
+    throw new Error('Données incompressibles en BLZ (taille compressée >= taille originale).');
+  }
   const view = new DataView(result.buffer);
   view.setUint32(totalLen - 8, ((hdrLen & 0xff) << 24) | (cmpLen & 0xffffff), true);
   view.setUint32(totalLen - 4, incLen, true);
@@ -212,7 +242,7 @@ export function blzCompress(dec: Uint8Array, startOff = 0x4000): Uint8Array {
 }
 
 // Simulate true NDS hardware in-place MIi_UncompressBackward on a single shared buffer.
-export function blzDecompressInPlace(comp: Uint8Array): Uint8Array {
+export function blzDecompressInPlace(comp: Uint8Array, maxOutBytes = DEFAULT_MAX_BLZ_OUT): Uint8Array {
   if (comp.length < 12) throw new Error('Flux BLZ invalide (trop court).');
   const view = new DataView(comp.buffer, comp.byteOffset, comp.byteLength);
   const incLen = view.getUint32(comp.length - 4, true);
@@ -223,12 +253,17 @@ export function blzDecompressInPlace(comp: Uint8Array): Uint8Array {
     throw new Error('En-tête BLZ invalide.');
   }
 
+  const outLen = comp.length + incLen;
+  if (outLen > maxOutBytes) {
+    throw new Error(`Flux BLZ décompressé trop volumineux (${outLen} > ${maxOutBytes} octets).`);
+  }
+
   const start = comp.length - cmpLen;
-  const ram = new Uint8Array(comp.length + incLen);
+  const ram = new Uint8Array(outLen);
   ram.set(comp, 0);
 
   let inPos = comp.length - hdrLen;
-  let outPos = comp.length + incLen;
+  let outPos = outLen;
 
   while (inPos > start) {
     inPos--;
@@ -236,18 +271,30 @@ export function blzDecompressInPlace(comp: Uint8Array): Uint8Array {
     for (let bit = 0; bit < 8; bit++) {
       if (inPos <= start) break;
       if ((flags & 0x80) !== 0) {
+        if (inPos - 2 < start) {
+          throw new Error('Flux BLZ tronqué (référence arrière incomplète).');
+        }
         inPos -= 2;
         const val = (ram[inPos + 1] << 8) | ram[inPos];
         const length = (val >> 12) + 3;
         const disp = (val & 0xfff) + 3;
         for (let k = 0; k < length; k++) {
+          if (outPos <= start) {
+            throw new Error('Débordement BLZ en place (écriture avant le début du bloc).');
+          }
           outPos--;
           if (outPos < inPos) {
             throw new Error(`Chevauchement BLZ en place à 0x${outPos.toString(16)} (< 0x${inPos.toString(16)}).`);
           }
+          if (outPos + disp >= outLen) {
+            throw new Error('Référence BLZ en place hors limites.');
+          }
           ram[outPos] = ram[outPos + disp];
         }
       } else {
+        if (outPos <= start) {
+          throw new Error('Débordement BLZ en place (littéral hors limites).');
+        }
         inPos--;
         outPos--;
         if (outPos < inPos) {
@@ -257,6 +304,9 @@ export function blzDecompressInPlace(comp: Uint8Array): Uint8Array {
       }
       flags = (flags << 1) & 0xff;
     }
+  }
+  if (outPos !== start) {
+    throw new Error(`Flux BLZ en place corrompu (position finale 0x${outPos.toString(16)} != 0x${start.toString(16)}).`);
   }
   return ram;
 }

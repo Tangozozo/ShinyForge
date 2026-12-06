@@ -226,6 +226,7 @@ function findGen4SaveDataInfo(
       // SaveData_Ptr() sits immediately before SaveData_GetSubstruct (-0x18), with `&gSaveData` at -0x4
       if (
         getSubOff >= 0x18 &&
+        getSubOff <= arm9Dec.length &&
         arm9Dec[getSubOff - 0x18] === 0x08 &&
         arm9Dec[getSubOff - 0x17] === 0xb5 &&
         arm9Dec[getSubOff - 0x16] === 0x04 &&
@@ -365,20 +366,22 @@ function findExistingRerollCounters(
     }
   }
 
-  // Pattern 3: `mov r5, #N; b -10` right before Random/isShiny pointers -> ?? 25 f6 e7
-  for (let off = 0; off <= arm9Dec.length - 4; off += 2) {
-    if (
-      arm9Dec[off + 1] === 0x25 &&
-      arm9Dec[off + 2] === 0xf6 &&
-      arm9Dec[off + 3] === 0xe7
-    ) {
-      found.push({
-        decompOffset: off,
-        opcodeByte: 0x25,
-        currentImm: arm9Dec[off],
-        addBias: 0,
-        label: 'Routine PID #3 (mov r5, #N)',
-      });
+  // Pattern 3: `mov r5, #N; b -10` (only 3 fixed bytes — require Pattern 1 or 2 to avoid vanilla false positives)
+  if (found.length > 0) {
+    for (let off = 0; off <= arm9Dec.length - 4; off += 2) {
+      if (
+        arm9Dec[off + 1] === 0x25 &&
+        arm9Dec[off + 2] === 0xf6 &&
+        arm9Dec[off + 3] === 0xe7
+      ) {
+        found.push({
+          decompOffset: off,
+          opcodeByte: 0x25,
+          currentImm: arm9Dec[off],
+          addBias: 0,
+          label: 'Routine PID #3 (mov r5, #N)',
+        });
+      }
     }
   }
 

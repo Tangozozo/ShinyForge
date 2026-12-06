@@ -4,9 +4,11 @@ import {
   analyze3dsCode,
   encodeArmImm12,
   parse3dsHeader,
+  parse3dsHeaderFromSlices,
   patch3dsCode,
   type CtrContainerInfo,
 } from '../src/core/ctr/patcher.ts';
+import { encodeIpsPatch } from '../src/core/ips.ts';
 import { analyzeGbaRom, parseGbaHeader, patchGbaRom } from '../src/core/gba/patcher.ts';
 import {
   analyzeGbcRom,
@@ -15,7 +17,13 @@ import {
   patchGbcRom,
 } from '../src/core/gbc/patcher.ts';
 import { computeRerollPlan } from '../src/core/math.ts';
-import { blzCompress, blzDecompress, computeNdsCrc16, findCompStaticEndOffset } from '../src/core/nds/blz.ts';
+import {
+  blzCompress,
+  blzDecompress,
+  blzDecompressInPlace,
+  computeNdsCrc16,
+  findCompStaticEndOffset,
+} from '../src/core/nds/blz.ts';
 import { analyzeNdsArm9, parseNdsHeader, patchNdsArm9 } from '../src/core/nds/patcher.ts';
 
 function createFixtureGbaRom(): Uint8Array {
@@ -378,4 +386,112 @@ test('3DS G6/G7 (code.bin -> code.ips): locates IsRareColor + CoreData::Setup + 
   assert.equal(new DataView(patched1.buffer).getUint32(0x2040, true), 0xe3a00001); // mov r0, #1
   assert.equal(new DataView(patched1.buffer).getUint32(0x2044, true), 0xe320f000); // nop
   assert.equal(new DataView(patched1.buffer).getUint32(0x3040, true), 0xe320f000); // nop
+});
+
+test('Security P0: BLZ rejects decompression bombs and truncated/OOB streams', () => {
+  // 1. Decompression bomb: incLen = 0xFFFFFFFF
+  const bomb = new Uint8Array(16);
+  const bv = new DataView(bomb.buffer);
+  bv.setUint32(8, (8 << 24) | 12, true);
+  bv.setUint32(12, 0xffffffff, true);
+  assert.throws(() => blzDecompress(bomb), /trop volumineux/);
+  assert.throws(() => blzDecompressInPlace(bomb), /trop volumineux/);
+
+  // 2. Truncated back-reference (only 1 byte left before start when 2 are required)
+  const trunc = new Uint8Array(12);
+  trunc[2] = 0x00;
+  trunc[3] = 0x80; // flag bit 7 = back-ref, only 1 byte at [2] before start=2
+  const tv = new DataView(trunc.buffer);
+  tv.setUint32(4, (8 << 24) | 10, true); // start = 2, inPos = 4
+  tv.setUint32(8, 4, true);
+  assert.throws(() => blzDecompress(trunc), /tronqué/);
+  assert.throws(() => blzDecompressInPlace(trunc), /tronqué/);
+});
+
+test('Security P0: IPS handles EOF marker on secondary chunk and rejects >16 MB ranges', () => {
+  // Hunk whose 2nd chunk (pos = 0xFFFF) lands exactly on 0x454F46 ("EOF")
+  const startOff = 0x454f46 - 0xffff;
+  const orig = new Uint8Array(0x460000);
+  orig[0x454f45] = 0xab;
+  const payload = new Uint8Array(0x10004).fill(0x5c);
+
+  const ips = encodeIpsPatch(
+    [{ offset: startOff, label: 'multi-chunk EOF test', before: orig.subarray(startOff, startOff + payload.length), after: payload }],
+    orig
+  );
+  const applied = applyIps(orig, ips);
+  assert.deepEqual(applied.subarray(startOff, startOff + payload.length), payload);
+
+  // Reject hunk crossing 16 MB boundary
+  assert.throws(
+    () =>
+      encodeIpsPatch(
+        [{ offset: 0xfffffe, label: 'overflow', before: new Uint8Array(4), after: new Uint8Array(4) }],
+        orig
+      ),
+    /16 Mo/
+  );
+});
+
+test('Security P0: NDS Pattern 3 alone does not hijack vanilla G4 analysis', () => {
+  const arm9 = new Uint8Array(0x8000);
+  // Decoy Pattern 3 (`?? 25 f6 e7`) in vanilla ARM9
+  arm9.set([0x04, 0x25, 0xf6, 0xe7], 0x4100);
+  arm9.set([0x21, 0x06, 0xc0, 0xde, 0xde, 0xc0, 0x06, 0x21], 0xbbc);
+  const sdkStr =
+    '[SDK+NINTENDO:DWC2.2.30008.080630.1906_DWC_2_2_PLUS8]\0[SDK+NINTENDO:BACKUP]\0[SDK+UBIQUITOUS:CPS]\0[SDK+UBIQUITOUS:SSL]\0[SDK+Abiosso:libVCT]\0';
+  for (let i = 0; i < sdkStr.length; i++) arm9[0xbc4 + i] = sdkStr.charCodeAt(i);
+  arm9.set([0x08, 0xb5, 0x04, 0x48, 0x00, 0x68], 0x4600);
+  new DataView(arm9.buffer).setUint32(0x4614, 0x021c0974, true);
+  arm9.set([0x08, 0xb5, 0x01, 0x21], 0x4700);
+  writeThumbBl(arm9, 0x4704, 0x4618);
+  arm9.set([0x00, 0x1d, 0x08, 0xbd], 0x4708);
+  const base = 0x5000;
+  arm9.set([0x0c, 0x98, 0x00, 0x28, 0x07, 0xd1], base);
+  writeThumbBl(arm9, base + 6, 0x4200);
+  arm9.set([0x04, 0x1c], base + 10);
+  writeThumbBl(arm9, base + 12, 0x4200);
+  arm9.set([0x00, 0x04, 0x20, 0x43, 0x0d, 0x90, 0x28, 0x1c, 0x00, 0x21, 0x0d, 0xaa], base + 16);
+  writeThumbBl(arm9, base + 28, 0x5800);
+
+  const hdr = new Uint8Array(0x200);
+  const hv = new DataView(hdr.buffer);
+  for (const [off, s] of [[0x00, 'POKEMON PL'], [0x0c, 'CPUF'], [0x10, '01']] as const) {
+    for (let i = 0; i < s.length; i++) hdr[off + i] = s.charCodeAt(i);
+  }
+  hv.setUint32(0x20, 0x4000, true);
+  hv.setUint32(0x24, 0x02000800, true);
+  hv.setUint32(0x28, 0x02000000, true);
+  hv.setUint32(0x2c, arm9.length, true);
+
+  const analysis = analyzeNdsArm9(parseNdsHeader(hdr, 64 * 1024 * 1024), arm9);
+  assert.equal(analysis.mode, 'gen4-official');
+  assert.equal(analysis.readyToPatch, true);
+});
+
+test('Security P0: 3DS multi-slice parser supports ExeFS > 64 KB and rejects OOB .code', async () => {
+  const rom = new Uint8Array(0x24000);
+  const v = new DataView(rom.buffer);
+  for (let i = 0; i < 4; i++) rom[0x100 + i] = 'NCSD'.charCodeAt(i);
+  v.setUint32(0x120, 0x4000 / 0x200, true);
+  for (let i = 0; i < 4; i++) rom[0x4100 + i] = 'NCCH'.charCodeAt(i);
+  v.setUint32(0x4108, 0x00055d00, true);
+  v.setUint32(0x410c, 0x00040000, true);
+  rom[0x418f] = 0x04; // NoCrypto
+  // Place ExeFS at 0x20000 (> 64 KB)
+  v.setUint32(0x41a0, (0x20000 - 0x4000) / 0x200, true);
+  rom[0x420d] = 0x01;
+  for (let i = 0; i < 5; i++) rom[0x20000 + i] = '.code'.charCodeAt(i);
+  v.setUint32(0x20008, 0, true);
+  v.setUint32(0x2000c, 0x1000, true);
+
+  const readSlice = async (s: number, e: number) => rom.subarray(s, e);
+  const parsed = await parse3dsHeaderFromSlices(readSlice, rom.length);
+  assert.equal(parsed.gameName, 'Pokémon X');
+  assert.equal(parsed.codeOffsetInFile, 0x20200);
+  assert.equal(parsed.codeSizeInFile, 0x1000);
+
+  // OOB .code size must throw
+  v.setUint32(0x2000c, 0x9000000, true);
+  await assert.rejects(() => parse3dsHeaderFromSlices(readSlice, rom.length), /hors limites/);
 });

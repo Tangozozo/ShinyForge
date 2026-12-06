@@ -67,7 +67,34 @@ function readAscii(bytes: Uint8Array, start: number, len: number): string {
   return out.trim();
 }
 
-// Parse NCSD (0x200) -> Partition 0 NCCH + ExHeader + ExeFS header from a small leading slice (~64 KB)
+export const MAX_3DS_CODE_BYTES = 32 * 1024 * 1024;
+
+function parseExefsCodeEntry(
+  exefsHdr: Uint8Array,
+  exefsAbsOff: number,
+  totalFileSize: number
+): { codeOffsetInFile: number; codeSizeInFile: number } {
+  if (exefsHdr.length < 0x200) {
+    throw new Error('En-tête ExeFS tronqué.');
+  }
+  const view = new DataView(exefsHdr.buffer, exefsHdr.byteOffset, exefsHdr.byteLength);
+  for (let i = 0; i < 10; i++) {
+    const ent = i * 16;
+    const name = readAscii(exefsHdr, ent, 8);
+    if (name === '.code') {
+      const relOff = view.getUint32(ent + 8, true);
+      const size = view.getUint32(ent + 12, true);
+      const codeOffsetInFile = exefsAbsOff + 0x200 + relOff;
+      if (size === 0 || size > MAX_3DS_CODE_BYTES || codeOffsetInFile + size > totalFileSize) {
+        throw new Error(`Section ExeFS .code invalide ou hors limites (${size} o à 0x${codeOffsetInFile.toString(16)}).`);
+      }
+      return { codeOffsetInFile, codeSizeInFile: size };
+    }
+  }
+  throw new Error('Section ExeFS .code introuvable dans ce fichier .3ds.');
+}
+
+// Parse NCSD (0x200) -> Partition 0 NCCH + ExHeader + ExeFS header from a contiguous header buffer
 export function parse3dsHeader(headBytes: Uint8Array, totalFileSize: number): CtrContainerInfo {
   if (headBytes.length < 0x200) {
     throw new Error('Fichier .3ds trop court.');
@@ -118,27 +145,85 @@ export function parse3dsHeader(headBytes: Uint8Array, totalFileSize: number): Ct
   if (exefsAbsOff + 0x200 > headBytes.length) {
     throw new Error(`En-tête ExeFS (0x${exefsAbsOff.toString(16)}) hors de la tranche lue.`);
   }
-  for (let i = 0; i < 10; i++) {
-    const ent = exefsAbsOff + i * 16;
-    const name = readAscii(headBytes, ent, 8);
-    if (name === '.code') {
-      const relOff = view.getUint32(ent + 8, true);
-      const size = view.getUint32(ent + 12, true);
-      return {
-        sourceKind: '3ds',
-        titleId,
-        productCode,
-        gameName: meta?.name ?? null,
-        gen: meta?.gen ?? null,
-        encrypted: false,
-        codeCompressed,
-        codeOffsetInFile: exefsAbsOff + 0x200 + relOff,
-        codeSizeInFile: size,
-        fileSize: totalFileSize,
-      };
-    }
+  const { codeOffsetInFile, codeSizeInFile } = parseExefsCodeEntry(
+    headBytes.subarray(exefsAbsOff, exefsAbsOff + 0x200),
+    exefsAbsOff,
+    totalFileSize
+  );
+  return {
+    sourceKind: '3ds',
+    titleId,
+    productCode,
+    gameName: meta?.name ?? null,
+    gen: meta?.gen ?? null,
+    encrypted: false,
+    codeCompressed,
+    codeOffsetInFile,
+    codeSizeInFile,
+    fileSize: totalFileSize,
+  };
+}
+
+// Targeted multi-slice .3ds parser: works for any Partition 0 / ExeFS offset without loading > 1.5 KB
+export async function parse3dsHeaderFromSlices(
+  readSlice: (start: number, end: number) => Promise<Uint8Array>,
+  totalFileSize: number
+): Promise<CtrContainerInfo> {
+  if (totalFileSize < 0x200) throw new Error('Fichier .3ds trop court.');
+  const ncsd = await readSlice(0, 0x200);
+  if (readAscii(ncsd, 0x100, 4) !== 'NCSD') {
+    throw new Error('Signature NCSD introuvable (fichier .3ds invalide).');
   }
-  throw new Error('Section ExeFS .code introuvable dans ce fichier .3ds.');
+  const part0Off = new DataView(ncsd.buffer, ncsd.byteOffset, ncsd.byteLength).getUint32(0x120, true) * 0x200;
+  if (part0Off + 0x400 > totalFileSize) {
+    throw new Error(`Partition 0 NCCH hors limites (0x${part0Off.toString(16)}).`);
+  }
+  const ncchAndExHdr = await readSlice(part0Off, part0Off + 0x400);
+  if (readAscii(ncchAndExHdr, 0x100, 4) !== 'NCCH') {
+    throw new Error('Signature NCCH Partition 0 introuvable.');
+  }
+  const nv = new DataView(ncchAndExHdr.buffer, ncchAndExHdr.byteOffset, ncchAndExHdr.byteLength);
+  const tidLo = nv.getUint32(0x108, true);
+  const tidHi = nv.getUint32(0x10c, true);
+  const titleId = tidHi.toString(16).padStart(8, '0') + tidLo.toString(16).padStart(8, '0');
+  const productCode = readAscii(ncchAndExHdr, 0x150, 16);
+  const noCrypto = (ncchAndExHdr[0x18f] & 0x04) !== 0;
+  const exefsAbsOff = part0Off + nv.getUint32(0x1a0, true) * 0x200;
+  const meta = CTR_TITLES[titleId] ?? null;
+
+  if (!noCrypto) {
+    return {
+      sourceKind: '3ds',
+      titleId,
+      productCode,
+      gameName: meta?.name ?? null,
+      gen: meta?.gen ?? null,
+      encrypted: true,
+      codeCompressed: false,
+      codeOffsetInFile: 0,
+      codeSizeInFile: 0,
+      fileSize: totalFileSize,
+    };
+  }
+
+  const codeCompressed = (ncchAndExHdr[0x20d] & 0x01) !== 0;
+  if (exefsAbsOff + 0x200 > totalFileSize) {
+    throw new Error(`En-tête ExeFS hors limites (0x${exefsAbsOff.toString(16)}).`);
+  }
+  const exefsHdr = await readSlice(exefsAbsOff, exefsAbsOff + 0x200);
+  const { codeOffsetInFile, codeSizeInFile } = parseExefsCodeEntry(exefsHdr, exefsAbsOff, totalFileSize);
+  return {
+    sourceKind: '3ds',
+    titleId,
+    productCode,
+    gameName: meta?.name ?? null,
+    gen: meta?.gen ?? null,
+    encrypted: false,
+    codeCompressed,
+    codeOffsetInFile,
+    codeSizeInFile,
+    fileSize: totalFileSize,
+  };
 }
 
 // Encode an integer as nearest ARM rotated 12-bit immediate (imm8 ROR 2*rot)
@@ -210,7 +295,7 @@ function findArmBlCallers(codeDec: Uint8Array, targetOff: number): number[] {
 
 export function decompress3dsCodeIfNeeded(raw: Uint8Array, isCompressed: boolean): Uint8Array {
   if (!isCompressed) return raw;
-  return blzDecompress(raw).data;
+  return blzDecompress(raw, undefined, MAX_3DS_CODE_BYTES).data;
 }
 
 export function analyze3dsCode(info: CtrContainerInfo, codeDec: Uint8Array): CtrAnalysis {
