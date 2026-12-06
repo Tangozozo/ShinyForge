@@ -55,6 +55,8 @@ const inspectorEmpty = $<HTMLDivElement>('inspector-empty');
 const tabBtnAsm = $<HTMLButtonElement>('tab-btn-asm');
 const tabAsm = $<HTMLDivElement>('tab-asm');
 const tabDiff = $<HTMLDivElement>('tab-diff');
+const tabGuide = $<HTMLDivElement>('tab-guide');
+const guideLumaPath = $<HTMLElement>('guide-luma-path');
 const asmBody = $<HTMLTableSectionElement>('asm-body');
 const diffBody = $<HTMLDivElement>('diff-body');
 
@@ -79,7 +81,27 @@ let gbcAnalysis: GbcAnalysis | null = null;
 let ndsAnalysis: NdsAnalysis | null = null;
 let ctrAnalysis: CtrAnalysis | null = null;
 let currentPatch: ActivePatch | null = null;
-let activeTab: 'asm' | 'diff' = 'asm';
+let activeTab: 'asm' | 'diff' | 'guide' = 'asm';
+
+function syncSheetPanels() {
+  if (activeTab === 'guide') {
+    inspectorEmpty.classList.add('hidden');
+    tabAsm.classList.add('hidden');
+    tabDiff.classList.add('hidden');
+    tabGuide.classList.remove('hidden');
+    return;
+  }
+  tabGuide.classList.add('hidden');
+  if (!currentPatch) {
+    inspectorEmpty.classList.remove('hidden');
+    tabAsm.classList.add('hidden');
+    tabDiff.classList.add('hidden');
+  } else {
+    inspectorEmpty.classList.add('hidden');
+    tabAsm.classList.toggle('hidden', activeTab !== 'asm');
+    tabDiff.classList.toggle('hidden', activeTab !== 'diff');
+  }
+}
 
 function fmtHexAddr(n: number | null, pad = 6): string {
   return n === null ? 'Non trouvé' : `0x${n.toString(16).toUpperCase().padStart(pad, '0')}`;
@@ -305,9 +327,7 @@ function renderPatchViews(patch: ActivePatch) {
         : patch.kind === 'ctr'
           ? 'Patch ARM11 (3DS code.ips)'
           : 'Routine Thumb ARMv4T (GBA)';
-  inspectorEmpty.classList.add('hidden');
-  tabAsm.classList.toggle('hidden', activeTab !== 'asm');
-  tabDiff.classList.toggle('hidden', activeTab !== 'diff');
+  syncSheetPanels();
 
   const asmFrag = document.createDocumentFragment();
   for (const line of patch.stub.lines) {
@@ -407,6 +427,7 @@ async function handleFile(file: File) {
 
       const { isRareColorOffset, sites, warnings } = ctrAnalysis;
       const tid = info.titleId ? info.titleId.toUpperCase() : 'TITLE_ID';
+      guideLumaPath.textContent = `/luma/titles/${tid}/code.ips`;
       renderMetaRows([
         { label: 'Console', value: `G${info.gen ?? '6/7'} · Nintendo 3DS` },
         { label: 'Jeu détecté', value: info.gameName ?? info.productCode ?? 'code.bin' },
@@ -566,13 +587,15 @@ denomInput.addEventListener('input', () => {
 
 document.querySelectorAll<HTMLButtonElement>('.tab').forEach((tab) => {
   tab.addEventListener('click', () => {
-    activeTab = tab.dataset.tab === 'diff' ? 'diff' : 'asm';
+    const next = tab.dataset.tab;
+    activeTab = next === 'diff' ? 'diff' : next === 'guide' ? 'guide' : 'asm';
     document.querySelectorAll<HTMLButtonElement>('.tab').forEach((t) => {
       const isAct = t === tab;
       t.classList.toggle('is-active', isAct);
       t.setAttribute('aria-selected', String(isAct));
     });
-    if (currentPatch) renderPatchViews(currentPatch);
+    if (currentPatch && activeTab !== 'guide') renderPatchViews(currentPatch);
+    else syncSheetPanels();
   });
 });
 

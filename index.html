@@ -125,6 +125,9 @@
               <button type="button" class="tab" data-tab="diff" role="tab" aria-selected="false">
                 Diff Hexadécimal
               </button>
+              <button type="button" class="tab" data-tab="guide" role="tab" aria-selected="false">
+                Guide 3DS (Luma)
+              </button>
             </div>
 
             <div class="addr-inline">
@@ -158,6 +161,80 @@
 
           <div id="tab-diff" class="sheet-scroll hidden">
             <div id="diff-body" class="diff-list"></div>
+          </div>
+
+          <div id="tab-guide" class="sheet-scroll hidden">
+            <article class="guide-sheet">
+              <h3>Installer un patch <code>code.ips</code> sur Nintendo 3DS (Luma3DS)</h3>
+              <p class="guide-intro">
+                Ce guide explique uniquement comment activer un patch ShinyForge sur une console
+                <strong>déjà équipée de Luma3DS</strong>. Il ne modifie aucun fichier système et n’explique pas comment modifier sa console.
+              </p>
+
+              <div class="guide-safe" role="note">
+                <strong>Zéro risque de brick · 100 % réversible</strong>
+                <p>
+                  Le patch ne touche jamais la mémoire interne de la 3DS (SysNAND) ni ta sauvegarde. Il s’agit d’un
+                  fichier de ~30 octets posé sur la carte SD que Luma charge en RAM au lancement du jeu. Pour tout
+                  annuler, il suffit de supprimer <code>code.ips</code> de la carte SD.
+                </p>
+              </div>
+
+              <h4>Prérequis</h4>
+              <ul class="guide-list">
+                <li>Une Nintendo 3DS déjà configurée avec <strong>Luma3DS</strong>.</li>
+                <li>Un accès à la <strong>carte SD</strong> de la console (lecteur SD sur PC).</li>
+                <li>
+                  Le fichier <code>code.ips</code> généré par ShinyForge depuis la <strong>même version</strong> que ton jeu
+                  (si une mise à jour <code>v1.1–v1.5</code> est installée, le <code>code.bin</code> utilisé doit venir de cette mise à jour).
+                </li>
+              </ul>
+
+              <h4>Étapes pas à pas</h4>
+              <ol class="guide-steps">
+                <li><strong>Éteins complètement</strong> ta Nintendo 3DS, retire sa carte SD et insère-la dans ton PC.</li>
+                <li>À la racine de la carte SD, ouvre le dossier <code>/luma/titles/</code> (crée les dossiers <code>luma</code> puis <code>titles</code> s’ils n’existent pas).</li>
+                <li>Crée un sous-dossier portant exactement le <strong>Title ID</strong> de ton jeu (voir tableau ci-dessous) et copie-y ton fichier renommé exactement <code>code.ips</code> :
+                  <div class="guide-path"><code id="guide-luma-path">/luma/titles/&lt;TITLE_ID&gt;/code.ips</code></div>
+                </li>
+                <li>Éjecte proprement la carte SD et remets-la dans la 3DS.</li>
+                <li><strong>Maintiens le bouton <code>SELECT</code> enfoncé</strong> tout en allumant la 3DS pour ouvrir le menu de configuration Luma3DS.</li>
+                <li>Sélectionne <strong><code>Enable game patching</code></strong> et appuie sur <code>A</code> pour afficher un <code>(x)</code>. <em>Ne modifie aucune autre option.</em></li>
+                <li>Appuie sur <strong><code>START</code></strong> pour sauvegarder et démarrer la console normalement.</li>
+                <li>Lance ton jeu Pokémon : le taux de shiny est actif immédiatement sur ta sauvegarde existante.</li>
+              </ol>
+
+              <h4>Désactiver ou changer de taux</h4>
+              <p class="guide-intro">
+                Pour changer de taux, remplace simplement <code>code.ips</code> par le nouveau fichier. Pour revenir au taux
+                d’origine, supprime <code>code.ips</code> de la carte SD (ou décoche <code>Enable game patching</code>).
+              </p>
+
+              <h4>Title IDs officiels (Pokémon 3DS)</h4>
+              <table class="asm-table guide-table">
+                <thead>
+                  <tr>
+                    <th>Jeu</th>
+                    <th>Title ID</th>
+                    <th>Chemin sur la carte SD (Luma3DS)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td>Pokémon X</td><td><code>0004000000055D00</code></td><td><code>/luma/titles/0004000000055D00/code.ips</code></td></tr>
+                  <tr><td>Pokémon Y</td><td><code>0004000000055E00</code></td><td><code>/luma/titles/0004000000055E00/code.ips</code></td></tr>
+                  <tr><td>Pokémon Rubis Oméga</td><td><code>000400000011C400</code></td><td><code>/luma/titles/000400000011C400/code.ips</code></td></tr>
+                  <tr><td>Pokémon Saphir Alpha</td><td><code>000400000011C500</code></td><td><code>/luma/titles/000400000011C500/code.ips</code></td></tr>
+                  <tr><td>Pokémon Soleil</td><td><code>0004000000164800</code></td><td><code>/luma/titles/0004000000164800/code.ips</code></td></tr>
+                  <tr><td>Pokémon Lune</td><td><code>0004000000175E00</code></td><td><code>/luma/titles/0004000000175E00/code.ips</code></td></tr>
+                  <tr><td>Pokémon Ultra-Soleil</td><td><code>00040000001B5000</code></td><td><code>/luma/titles/00040000001B5000/code.ips</code></td></tr>
+                  <tr><td>Pokémon Ultra-Lune</td><td><code>00040000001B5100</code></td><td><code>/luma/titles/00040000001B5100/code.ips</code></td></tr>
+                </tbody>
+              </table>
+
+              <p class="guide-emu">
+                <strong>Sur émulateur (Azahar / Citra) :</strong> clic droit sur le jeu → <em>Ouvrir le dossier des mods</em> → placer <code>code.ips</code> dans <code>load/mods/&lt;TITLE_ID&gt;/code.ips</code>.
+              </p>
+            </article>
           </div>
         </section>
       </main>
