@@ -503,12 +503,7 @@ async function handleFile(file: File) {
     tabDiff.classList.add('hidden');
   }
 
-  const savedDenom = Number(localStorage.getItem('shinyforge-denom'));
-if (Number.isFinite(savedDenom) && savedDenom >= 1 && savedDenom <= 8192) {
-  denomInput.value = String(Math.round(savedDenom));
-}
-
-updateRatePreview();
+  updateRatePreview();
 }
 
 function applyTheme(dark: boolean) {
@@ -557,12 +552,7 @@ document.querySelectorAll<HTMLButtonElement>('.preset').forEach((btn) => {
       return;
     }
     denomInput.value = btn.dataset.denom ?? '100';
-    const savedDenom = Number(localStorage.getItem('shinyforge-denom'));
-if (Number.isFinite(savedDenom) && savedDenom >= 1 && savedDenom <= 8192) {
-  denomInput.value = String(Math.round(savedDenom));
-}
-
-updateRatePreview();
+    updateRatePreview();
   });
 });
 
