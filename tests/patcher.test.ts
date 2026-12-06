@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   analyze3dsCode,
+  autoDecompress3dsCode,
   encodeArmImm12,
   parse3dsHeader,
   parse3dsHeaderFromSlices,
@@ -511,4 +512,51 @@ test('Phase 5: GBC allocates non-overlapping stubs in same bank and rejects non-
   const fakeTitle = 'WORLD CUP 99   ';
   for (let i = 0; i < fakeTitle.length; i++) other[0x0134 + i] = fakeTitle.charCodeAt(i);
   assert.equal(parseGbcHeader(other).isOfficialGen2, false);
+});
+
+test('Phase 6: 3DS auto-decompresses BLZ code.bin and detects G7 fallback IsRareColor + cmp rC,rA blt loop', () => {
+  const code = new Uint8Array(0x4000);
+  const cv = new DataView(code.buffer);
+  // G7-style variant IsRareColor at 0x1004 (24 bytes before cmp r0,#16 instead of 20)
+  const isRareOff = 0x1004;
+  [
+    0xe6ff3070, // uxth r3, r0
+    0xe0230820, // eor r0, r3, r0, lsr #16
+    0xe6ff2071, // uxth r2, r1
+    0xe0200821, // eor r0, r0, r1, lsr #16
+    0xe0200002, // eor r0, r0, r2
+    0xe1a00000, // extra nop shifting cmp to +24
+    0xe3500010, // cmp r0, #16
+    0x33a00001, // movlo r0, #1
+    0x23a00000, // movhs r0, #0
+    0xe12fff1e, // bx lr
+  ].forEach((w, i) => cv.setUint32(isRareOff + i * 4, w, true));
+
+  // G7 CoreData::Setup using reversed cmp r5, r0; blt <back>
+  writeArmBl(code, 0x2000, isRareOff);
+  [0xe5d40023, 0xe2855001, 0xe1550000, 0xbaffffde].forEach((w, i) => cv.setUint32(0x2040 + i * 4, w, true));
+
+  // Compress with BLZ (uncompressed prefix 0x100) and verify autoDecompress3dsCode recovers it
+  const comp = blzCompress(code, 0x100);
+  const auto = autoDecompress3dsCode(comp);
+  assert.equal(auto.wasCompressed, true);
+  assert.deepEqual(auto.data, code);
+
+  const info: CtrContainerInfo = {
+    sourceKind: 'code.bin',
+    titleId: '0004000000164800',
+    productCode: null,
+    gameName: 'Pokémon Soleil',
+    gen: 7,
+    encrypted: false,
+    codeCompressed: true,
+    codeOffsetInFile: 0,
+    codeSizeInFile: comp.length,
+    fileSize: comp.length,
+  };
+  const analysis = analyze3dsCode(info, auto.data);
+  assert.equal(analysis.readyToPatch, true);
+  assert.equal(analysis.isRareColorOffset, isRareOff);
+  assert.equal(analysis.sites.length, 1);
+  assert.equal(analysis.sites[0].kind, 'core-setup');
 });

@@ -265,17 +265,34 @@ function findIsRareColorOffset(codeDec: Uint8Array): number | null {
       return off;
     }
   }
-  // Fallback: generic ARM11 `cmp rX, #16` preceded by >= 2 EORs and followed by `bx lr`
-  for (let off = 24; off <= limit; off += 4) {
+  // Fallback (ORAS / G7 SM / USUM): generic ARM11 `cmp rX, #16` preceded by >= 2 EORs and followed by `bx lr`
+  for (let off = 16; off <= limit; off += 4) {
     const w = view.getUint32(off, true);
     if (((w & 0xfff0ffff) >>> 0) !== 0xe3500010) continue;
+    const scanStart = Math.max(0, off - 32);
     let eors = 0;
-    for (let j = off - 24; j < off; j += 4) {
+    for (let j = scanStart; j < off; j += 4) {
       if (((view.getUint32(j, true) & 0x0fe00000) >>> 0) === 0x00200000) eors++;
     }
-    if (eors >= 2 && view.getUint32(off + 12, true) === 0xe12fff1e) {
-      return off - 20;
+    if (eors < 2) continue;
+    let hasBxLr = false;
+    for (let k = 4; k <= 20 && off + k <= codeDec.length - 4; k += 4) {
+      if (view.getUint32(off + k, true) === 0xe12fff1e) {
+        hasBxLr = true;
+        break;
+      }
     }
+    if (!hasBxLr) continue;
+
+    // Resolve actual function entry dynamically instead of assuming fixed -20 bytes
+    for (let cand = off - 4; cand >= scanStart; cand -= 4) {
+      if (findArmBlCallers(codeDec, cand).length > 0) return cand;
+      if (cand >= 4) {
+        const prev = view.getUint32(cand - 4, true);
+        if (prev === 0xe12fff1e || ((prev & 0x0fff8000) >>> 0) === 0x08bd8000) return cand;
+      }
+    }
+    if (off >= 20) return off - 20;
   }
   return null;
 }
@@ -296,6 +313,28 @@ function findArmBlCallers(codeDec: Uint8Array, targetOff: number): number[] {
 export function decompress3dsCodeIfNeeded(raw: Uint8Array, isCompressed: boolean): Uint8Array {
   if (!isCompressed) return raw;
   return blzDecompress(raw, undefined, MAX_3DS_CODE_BYTES).data;
+}
+
+// Auto-detect whether a standalone code.bin dropped by the user is still BLZ-compressed.
+export function autoDecompress3dsCode(raw: Uint8Array): { data: Uint8Array; wasCompressed: boolean } {
+  if (raw.length >= 36 && findIsRareColorOffset(raw) !== null) {
+    return { data: raw, wasCompressed: false };
+  }
+  if (raw.length >= 12) {
+    const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+    const incLen = view.getUint32(raw.length - 4, true);
+    const word = view.getUint32(raw.length - 8, true);
+    const hdrLen = word >>> 24;
+    const cmpLen = word & 0x00ffffff;
+    if (incLen > 0 && hdrLen >= 8 && hdrLen <= cmpLen && cmpLen <= raw.length && raw.length + incLen <= MAX_3DS_CODE_BYTES) {
+      try {
+        return { data: blzDecompress(raw, undefined, MAX_3DS_CODE_BYTES).data, wasCompressed: true };
+      } catch {
+        // Not a valid BLZ stream — fall through and analyze raw bytes
+      }
+    }
+  }
+  return { data: raw, wasCompressed: false };
 }
 
 export function analyze3dsCode(info: CtrContainerInfo, codeDec: Uint8Array): CtrAnalysis {
@@ -339,16 +378,25 @@ export function analyze3dsCode(info: CtrContainerInfo, codeDec: Uint8Array): Ctr
       const w2 = view.getUint32(p + 8, true);
       const w3 = view.getUint32(p + 12, true);
 
-      // Pattern A (CoreData::Setup): ldrb rA, [rB, #imm]; add rC, rC, #1; cmp rA, rC; bgt <back>
+      // Pattern A (CoreData::Setup G6/G7):
+      // ldrb rA, [rB, #imm]; add rC, rC, #1; (cmp rA, rC; bgt <back> | cmp rC, rA; blt/bcc <back>)
+      const brCond = (w3 & 0xff800000) >>> 0;
+      const isGtBack = brCond === 0xca800000;
+      const isLtBack = brCond === 0xba800000 || brCond === 0x3a800000;
       if (
         ((w0 & 0xfff00000) >>> 0) === 0xe5d00000 &&
         ((w1 & 0xfff00fff) >>> 0) === 0xe2800001 &&
         ((w2 & 0xfff0fff0) >>> 0) === 0xe1500000 &&
-        ((w3 & 0xff800000) >>> 0) === 0xca800000
+        (isGtBack || isLtBack)
       ) {
         const regCount = (w0 >>> 12) & 0xf;
         const regLoop = (w1 >>> 12) & 0xf;
-        if (((w1 >>> 16) & 0xf) === regLoop && ((w2 >>> 16) & 0xf) === regCount && (w2 & 0xf) === regLoop) {
+        const cmpRn = (w2 >>> 16) & 0xf;
+        const cmpRm = w2 & 0xf;
+        const regsMatch = isGtBack
+          ? cmpRn === regCount && cmpRm === regLoop
+          : cmpRn === regLoop && cmpRm === regCount;
+        if (((w1 >>> 16) & 0xf) === regLoop && regsMatch) {
           sites.push({
             kind: 'core-setup',
             label: 'CoreData::Setup (sauvages, starters, dons, fixes)',

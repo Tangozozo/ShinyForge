@@ -197,6 +197,10 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
   const hook = findCreateBoxMonHook(bytes);
   if (hook === null) {
     warnings.push('Routine CreateBoxMon (chargement OTID joueur) introuvable dans cette ROM.');
+  } else if (header.isOfficialGen3 && header.gameCode.slice(0, 3) !== 'BPE') {
+    warnings.push(
+      `Note ${header.gameName} : hook CreateBoxMon validé sur Émeraude ; vérifie la stabilité en émulateur sur cette révision.`
+    );
   }
 
   const freeSpaceOffset = findFreeSpace(bytes, 0x64);

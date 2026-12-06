@@ -223,20 +223,23 @@ function findGen4SaveDataInfo(
       const getSubAddr = decodeThumbBlTarget(arm9Dec, off + 4, ramAddr);
       if (getSubAddr === null) continue;
       const getSubOff = getSubAddr - ramAddr;
-      // SaveData_Ptr() sits immediately before SaveData_GetSubstruct (-0x18), with `&gSaveData` at -0x4
-      if (
-        getSubOff >= 0x18 &&
-        getSubOff <= arm9Dec.length &&
-        arm9Dec[getSubOff - 0x18] === 0x08 &&
-        arm9Dec[getSubOff - 0x17] === 0xb5 &&
-        arm9Dec[getSubOff - 0x16] === 0x04 &&
-        arm9Dec[getSubOff - 0x15] === 0x48
-      ) {
-        const gSaveDataPtrAddr = view.getUint32(getSubOff - 4, true);
-        return {
-          gSaveDataPtrAddr,
-          getTrainerInfoAddr: (ramAddr + off) >>> 0,
-        };
+      // SaveData_Ptr() sits right before SaveData_GetSubstruct (-0x18 on Pl/HGSS, up to -0x24 on DP)
+      for (const delta of [0x18, 0x14, 0x1c, 0x20, 0x24]) {
+        const ptrFn = getSubOff - delta;
+        if (ptrFn < 0 || ptrFn + 4 > arm9Dec.length) continue;
+        if (
+          arm9Dec[ptrFn] === 0x08 &&
+          arm9Dec[ptrFn + 1] === 0xb5 &&
+          arm9Dec[ptrFn + 3] === 0x48
+        ) {
+          const poolOff = (((ptrFn + 2) + 4) & ~3) + arm9Dec[ptrFn + 2] * 4;
+          if (poolOff + 4 <= arm9Dec.length) {
+            return {
+              gSaveDataPtrAddr: view.getUint32(poolOff, true),
+              getTrainerInfoAddr: (ramAddr + off) >>> 0,
+            };
+          }
+        }
       }
     }
   }

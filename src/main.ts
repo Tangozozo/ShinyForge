@@ -3,6 +3,7 @@ import { computeGbcShinyThreshold } from './core/asm/sm83.ts';
 import type { AssembledStub } from './core/asm/thumb.ts';
 import {
   analyze3dsCode,
+  autoDecompress3dsCode,
   decompress3dsCodeIfNeeded,
   encodeArmImm12,
   MAX_3DS_CODE_BYTES,
@@ -386,6 +387,7 @@ async function handleFile(file: File) {
           throw new Error(`Fichier code.bin trop volumineux (${fmtSize(file.size)} > 32 Mo).`);
         }
         const raw = new Uint8Array(await file.arrayBuffer());
+        const auto = autoDecompress3dsCode(raw);
         info = {
           sourceKind: 'code.bin',
           titleId: null,
@@ -393,12 +395,12 @@ async function handleFile(file: File) {
           gameName: null,
           gen: null,
           encrypted: false,
-          codeCompressed: false,
+          codeCompressed: auto.wasCompressed,
           codeOffsetInFile: 0,
           codeSizeInFile: raw.length,
           fileSize: file.size,
         };
-        codeDec = raw;
+        codeDec = auto.data;
       }
       loadedBytes = codeDec;
       ctrAnalysis = analyze3dsCode(info, codeDec);
