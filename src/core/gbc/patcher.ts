@@ -72,8 +72,8 @@ function readAscii(bytes: Uint8Array, start: number, len: number): string {
 
 function identifyGen2Game(title: string): string | null {
   if (title.includes('CRYSTAL')) return 'Pokémon Cristal';
-  if (title.includes('GLD') || title.includes('GOLD') || title.includes('OR')) return 'Pokémon Or';
-  if (title.includes('SLV') || title.includes('SILVER') || title.includes('ARG')) return 'Pokémon Argent';
+  if (title.includes('GLD') || title.includes('GOLD') || /^POKEMON[ _]OR\b/.test(title)) return 'Pokémon Or';
+  if (title.includes('SLV') || title.includes('SILVER') || /^POKEMON[ _]ARG/.test(title)) return 'Pokémon Argent';
   return null;
 }
 
@@ -142,8 +142,8 @@ export function findGbcRandomAddr(bytes: Uint8Array): number | null {
   return null;
 }
 
-// Find free space (0x00 or 0xFF padding at the very end of a 16 KB ROM bank).
-function findBankFreeSpace(bytes: Uint8Array, bank: number, neededBytes: number): number | null {
+// Find free padding region (0x00 or 0xFF) at the end of a 16 KB ROM bank.
+function findBankFreeRegion(bytes: Uint8Array, bank: number): { minOff: number; cursor: number } | null {
   const bankStart = bank * 0x4000;
   const bankEnd = Math.min(bytes.length, bankStart + 0x4000);
   const pad = bytes[bankEnd - 1];
@@ -156,8 +156,8 @@ function findBankFreeSpace(bytes: Uint8Array, bank: number, neededBytes: number)
   }
 
   const margin = 16;
-  if (run < neededBytes + margin * 2) return null;
-  return bankEnd - neededBytes - margin;
+  if (run < margin * 2) return null;
+  return { minOff: bankEnd - run + margin, cursor: bankEnd - margin };
 }
 
 // Detect Gen 2 DV generation sequences calling Random() (starters/gifts) or BattleRandom() (wilds):
@@ -170,7 +170,21 @@ export function findGbcDvSites(bytes: Uint8Array): { randomCpuAddr: number | nul
 
   // BattleRandom sits immediately after Random (+19 bytes) in Gold/Silver/Crystal
   const validTargets = new Set<number>([randomAddr, randomAddr + 19]);
-  const bankFreeCache = new Map<number, number | null>();
+  const bankRegions = new Map<number, { minOff: number; cursor: number } | null>();
+  const stubOffsetCache = new Map<string, number | null>();
+  const allocStub = (bank: number, kind: 'bc_dv' | 'egg_dv', target: number, size: number): number | null => {
+    const key = `${bank}:${kind}:${target}`;
+    if (stubOffsetCache.has(key)) return stubOffsetCache.get(key) ?? null;
+    if (!bankRegions.has(bank)) bankRegions.set(bank, findBankFreeRegion(bytes, bank));
+    const reg = bankRegions.get(bank);
+    if (!reg || reg.cursor - size < reg.minOff) {
+      stubOffsetCache.set(key, null);
+      return null;
+    }
+    reg.cursor -= size;
+    stubOffsetCache.set(key, reg.cursor);
+    return reg.cursor;
+  };
   const sites: GbcDvSite[] = [];
 
   for (let off = 0x4000; off <= bytes.length - 8; off++) {
@@ -186,11 +200,8 @@ export function findGbcDvSites(bytes: Uint8Array): { randomCpuAddr: number | nul
       if (!validTargets.has(target)) continue;
 
       const bank = off >> 14;
-      if (!bankFreeCache.has(bank)) {
-        bankFreeCache.set(bank, findBankFreeSpace(bytes, bank, 40));
-      }
-      const freeSpaceOffset = bankFreeCache.get(bank);
-      if (freeSpaceOffset !== null && freeSpaceOffset !== undefined) {
+      const freeSpaceOffset = allocStub(bank, 'bc_dv', target, 40);
+      if (freeSpaceOffset !== null) {
         sites.push({
           offset: off,
           bank,
@@ -216,7 +227,7 @@ export function findGbcDvSites(bytes: Uint8Array): { randomCpuAddr: number | nul
     if (!ok) continue;
 
     const bank = off >> 14;
-    const freeSpaceOffset = findBankFreeSpace(bytes, bank, 44);
+    const freeSpaceOffset = allocStub(bank, 'egg_dv', randomAddr, 44);
     if (freeSpaceOffset !== null) {
       // Hook the last 4 bytes (`and $f8; add b; ld [hl], a`)
       sites.push({
@@ -277,7 +288,7 @@ export function patchGbcRom(
 
   for (const site of analysis.sites) {
     const stubCpuAddr = romOffsetToGbAddr(site.freeSpaceOffset);
-    const stubKey = `${site.bank}:${site.kind}`;
+    const stubKey = `${site.bank}:${site.kind}:${site.randomCpuAddr}`;
 
     if (!bankStubWritten.has(stubKey)) {
       const stub =

@@ -618,6 +618,35 @@ button:disabled {
   color: var(--legal);
 }
 
+.rate-note {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+  background: var(--paper-inset);
+  border-left: 2px solid var(--rule-strong);
+}
+
+.install-guide {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  border-top: 1px solid var(--rule);
+  padding-top: 8px;
+}
+
+.install-guide summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.install-guide p {
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+
 .hidden {
   display: none !important;
 }

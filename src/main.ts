@@ -4,6 +4,7 @@ import type { AssembledStub } from './core/asm/thumb.ts';
 import {
   analyze3dsCode,
   decompress3dsCodeIfNeeded,
+  encodeArmImm12,
   MAX_3DS_CODE_BYTES,
   parse3dsHeaderFromSlices,
   patch3dsCode,
@@ -37,9 +38,12 @@ const actualRateEl = $<HTMLElement>('actual-rate');
 const rollCountEl = $<HTMLElement>('roll-count');
 const actualPctEl = $<HTMLElement>('actual-pct');
 const denomInput = $<HTMLInputElement>('denom-input');
+const rateNote = $<HTMLParagraphElement>('rate-note');
 const readyBanner = $<HTMLParagraphElement>('ready-banner');
 const btnExportRom = $<HTMLButtonElement>('btn-export-rom');
 const btnExportIps = $<HTMLButtonElement>('btn-export-ips');
+const installGuide = $<HTMLDetailsElement>('install-guide');
+const installGuideBody = $<HTMLParagraphElement>('install-guide-body');
 
 const addrRandom = $<HTMLElement>('addr-random');
 const addrHook = $<HTMLElement>('addr-hook');
@@ -174,12 +178,31 @@ function updateRatePreview() {
       clamped === 1 ? '100 %' : `${rate.percent.toFixed(3).replace('.', ',')} %`;
   } else {
     const plan = computeRerollPlan(clamped, maxDenom);
+    // For 3DS ARM11, reflect the exact rotated imm12 roll count written into code.ips
+    const rolls = loadedKind === 'ctr' && clamped > 1 ? encodeArmImm12(plan.totalRolls).value : plan.totalRolls;
+    const prob = clamped === 1 ? 1 : 1 - Math.pow(1 - 1 / maxDenom, rolls);
     actualRateEl.textContent =
-      clamped === 1 ? '1 / 1' : `1 / ${plan.actualDenominator.toFixed(1).replace('.', ',')}`;
-    rollCountEl.textContent = clamped === 1 ? '∞ (garanti)' : `${plan.totalRolls}`;
+      clamped === 1 ? '1 / 1' : `1 / ${(1 / prob).toFixed(1).replace('.', ',')}`;
+    rollCountEl.textContent = clamped === 1 ? '∞ (garanti)' : `${rolls}`;
     actualPctEl.textContent =
-      clamped === 1 ? '100 %' : `${plan.percent.toFixed(3).replace('.', ',')} %`;
+      clamped === 1 ? '100 %' : `${(prob * 100).toFixed(3).replace('.', ',')} %`;
   }
+
+  localStorage.setItem('shinyforge-denom', String(clamped));
+
+  const notes: string[] = [];
+  if (clamped === 1) {
+    notes.push(
+      loadedKind === 'ctr'
+        ? 'Mode 1/1 : prudence sur les Pokémon shiny-locked en G6/G7 (risque de boucle infinie si la rencontre verrouille le PID).'
+        : 'Mode 1/1 : peut induire un léger temps de calcul (~0,2 s sur GBA) lors des rencontres.'
+    );
+  }
+  if (loadedKind === 'ctr' && ctrAnalysis) {
+    notes.push('3DS : assure-toi que le code.bin correspond à la version installée du jeu (v1.0 vs mise à jour v1.1–v1.5).');
+  }
+  rateNote.textContent = notes.join(' ');
+  rateNote.classList.toggle('hidden', notes.length === 0);
 
   let matchedPreset = false;
   document.querySelectorAll<HTMLButtonElement>('.preset').forEach((btn) => {
@@ -241,17 +264,31 @@ function updateRatePreview() {
     renderPatchViews(currentPatch);
     readyBanner.classList.remove('hidden');
     if (currentPatch.kind === 'ctr') {
+      const tid = ctrAnalysis?.info.titleId ? ctrAnalysis.info.titleId.toUpperCase() : 'TITLE_ID';
       btnExportRom.textContent = 'Télécharger code.ips (Azahar / Citra / Luma3DS)';
       btnExportRom.disabled = false;
       btnExportIps.disabled = true;
+      installGuideBody.textContent = `Azahar / Citra : clic droit sur le jeu → Ouvrir le dossier des mods → placer code.ips dans load/mods/${tid}/code.ips. Sur 3DS (Luma3DS) : copier dans /luma/titles/${tid}/code.ips avec "Enable game patching" activé.`;
+    } else if (currentPatch.kind === 'nds') {
+      btnExportRom.textContent = 'Télécharger la ROM patchée (.nds)';
+      btnExportRom.disabled = false;
+      btnExportIps.disabled = true;
+      installGuideBody.textContent =
+        'melonDS / DeSmuME / Delta / TWiLight Menu++ : ouvrir directement la ROM .nds téléchargée (compatible avec ta sauvegarde .sav existante).';
     } else {
       btnExportRom.textContent = `Télécharger la ROM patchée (.${currentPatch.kind})`;
       btnExportRom.disabled = false;
       btnExportIps.disabled = currentPatch.ipsPatch === null;
+      installGuideBody.textContent =
+        currentPatch.kind === 'gbc'
+          ? 'SameBoy / mGBA / BGB / Delta : ouvrir la ROM .gbc patchée, ou appliquer le .ips sur ta ROM originale avec Flips / Lunar IPS.'
+          : 'mGBA / VBA-M / Delta / flashcart : ouvrir la ROM .gba patchée, ou appliquer le .ips sur ta ROM originale avec Flips / Lunar IPS.';
     }
+    installGuide.classList.remove('hidden');
   } else {
     ipsSize.textContent = '—';
     readyBanner.classList.add('hidden');
+    installGuide.classList.add('hidden');
     btnExportRom.disabled = true;
     btnExportIps.disabled = true;
   }
@@ -466,7 +503,12 @@ async function handleFile(file: File) {
     tabDiff.classList.add('hidden');
   }
 
-  updateRatePreview();
+  const savedDenom = Number(localStorage.getItem('shinyforge-denom'));
+if (Number.isFinite(savedDenom) && savedDenom >= 1 && savedDenom <= 8192) {
+  denomInput.value = String(Math.round(savedDenom));
+}
+
+updateRatePreview();
 }
 
 function applyTheme(dark: boolean) {
@@ -515,11 +557,20 @@ document.querySelectorAll<HTMLButtonElement>('.preset').forEach((btn) => {
       return;
     }
     denomInput.value = btn.dataset.denom ?? '100';
-    updateRatePreview();
+    const savedDenom = Number(localStorage.getItem('shinyforge-denom'));
+if (Number.isFinite(savedDenom) && savedDenom >= 1 && savedDenom <= 8192) {
+  denomInput.value = String(Math.round(savedDenom));
+}
+
+updateRatePreview();
   });
 });
 
-denomInput.addEventListener('input', updateRatePreview);
+let denomTimer: ReturnType<typeof setTimeout> | null = null;
+denomInput.addEventListener('input', () => {
+  if (denomTimer !== null) clearTimeout(denomTimer);
+  denomTimer = setTimeout(updateRatePreview, 180);
+});
 
 document.querySelectorAll<HTMLButtonElement>('.tab').forEach((tab) => {
   tab.addEventListener('click', () => {
@@ -562,5 +613,10 @@ btnExportIps.addEventListener('click', () => {
     `${base}_shiny_1-${tag}.ips`
   );
 });
+
+const savedDenom = Number(localStorage.getItem('shinyforge-denom'));
+if (Number.isFinite(savedDenom) && savedDenom >= 1 && savedDenom <= 8192) {
+  denomInput.value = String(Math.round(savedDenom));
+}
 
 updateRatePreview();

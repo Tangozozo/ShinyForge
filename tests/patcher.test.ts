@@ -495,3 +495,20 @@ test('Security P0: 3DS multi-slice parser supports ExeFS > 64 KB and rejects OOB
   v.setUint32(0x2000c, 0x9000000, true);
   await assert.rejects(() => parse3dsHeaderFromSlices(readSlice, rom.length), /hors limites/);
 });
+
+test('Phase 5: GBC allocates non-overlapping stubs in same bank and rejects non-Pokemon "OR" titles', () => {
+  const rom = createFixtureGbcRom();
+  // Put a BattleRandom DV site AND an InitEgg site in the SAME bank (Bank 1)
+  rom.set([0xcd, 0x8c, 0x2f, 0x47, 0xcd, 0x8c, 0x2f, 0x4f], 0x4950);
+  const analysis = analyzeGbcRom(rom);
+  const bank1Sites = analysis.sites.filter((s) => s.bank === 1);
+  assert.equal(bank1Sites.length, 2);
+  assert.notEqual(bank1Sites[0].freeSpaceOffset, bank1Sites[1].freeSpaceOffset);
+  assert.ok(Math.abs(bank1Sites[0].freeSpaceOffset - bank1Sites[1].freeSpaceOffset) >= 40);
+
+  // Non-Pokemon title containing "OR" must not be flagged as official Gen 2
+  const other = new Uint8Array(rom);
+  const fakeTitle = 'WORLD CUP 99   ';
+  for (let i = 0; i < fakeTitle.length; i++) other[0x0134 + i] = fakeTitle.charCodeAt(i);
+  assert.equal(parseGbcHeader(other).isOfficialGen2, false);
+});

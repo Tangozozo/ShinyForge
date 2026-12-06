@@ -298,10 +298,21 @@ function findGen5OfficialHook(arm9Dec: Uint8Array, ramAddr: number): NdsOfficial
     }
     if (!ok) continue;
     const hookOff = off + 18; // `mov r0, r4; pop {r3-r7, pc}` (4 bytes)
-    // Extract Random(0) from CalcPID's `mov r0, #0; bl Random` at hookOff - 0xb0
-    const randBlOff = hookOff - 0xb0;
-    if (randBlOff < 2 || arm9Dec[randBlOff - 2] !== 0x00 || arm9Dec[randBlOff - 1] !== 0x20) continue;
-    const randAddr = decodeThumbBlTarget(arm9Dec, randBlOff, ramAddr);
+    // Extract Random(0) from CalcPID's `mov r0, #0; bl Random` (canonically at hookOff - 0xb0, fallback window -0xe0..-0x80)
+    let randAddr: number | null = null;
+    const tryRandAt = (blOff: number): number | null => {
+      if (blOff < 2 || arm9Dec[blOff - 2] !== 0x00 || arm9Dec[blOff - 1] !== 0x20) return null;
+      return decodeThumbBlTarget(arm9Dec, blOff, ramAddr);
+    };
+    randAddr = tryRandAt(hookOff - 0xb0);
+    if (randAddr === null) {
+      const winStart = Math.max(0x4002, hookOff - 0xe0);
+      const winEnd = Math.max(winStart, hookOff - 0x80);
+      for (let p = winEnd; p >= winStart; p -= 2) {
+        randAddr = tryRandAt(p);
+        if (randAddr !== null) break;
+      }
+    }
     if (randAddr === null) continue;
     const cave = findSdkStringCave(arm9Dec, 88);
     if (!cave) return null;
