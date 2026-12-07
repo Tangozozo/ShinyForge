@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { assembleThumbMod25 } from '../src/core/asm/thumb.ts';
 import { computeCrc32, encodeBpsPatch } from '../src/core/bps.ts';
+import {
+  isLegalShinyG2,
+  isLegalShinyPid,
+  simulateG3Method1Encounter,
+  simulateG5CalcPid,
+  xoroshiro128PlusNext,
+} from '../src/core/legality.ts';
 import {
   analyze3dsCode,
   autoDecompress3dsCode,
@@ -1092,4 +1100,116 @@ test('Per-source toggles (G2 GBC & 3DS) and existing-rate inspection on already-
   assert.equal(gbaRecheck.alreadyPatched, true);
   assert.equal(gbaRecheck.existingExtraRolls, 81);
   assert.match(gbaRecheck.warnings[0], /82 tirages PID/);
+});
+
+// Minimal Thumb-1 VM executing assembleThumbMod25() machine code to prove bit-exactness
+function execThumbMod25(code: Uint8Array, inputPid: number): number {
+  const view = new DataView(code.buffer, code.byteOffset, code.byteLength);
+  const r = new Uint32Array(16);
+  r[0] = inputPid >>> 0;
+  let pc = 0;
+  let flagZ = false;
+  let flagC = false;
+
+  for (let steps = 0; steps < 500; steps++) {
+    const insn = view.getUint16(pc, true);
+    pc += 2;
+    if (insn === 0x4770) return r[1]; // bx lr
+    if ((insn & 0xf800) === 0x2000) {
+      // mov rD, #imm8
+      const rd = (insn >>> 8) & 7;
+      r[rd] = insn & 0xff;
+    } else if ((insn & 0xf800) === 0x0000) {
+      // lsl rD, rM, #imm5
+      const imm5 = (insn >>> 6) & 31;
+      const rm = (insn >>> 3) & 7;
+      const rd = insn & 7;
+      r[rd] = (r[rm] << imm5) >>> 0;
+    } else if ((insn & 0xf800) === 0x0800) {
+      // lsr rD, rM, #imm5
+      const imm5 = (insn >>> 6) & 31;
+      const rm = (insn >>> 3) & 7;
+      const rd = insn & 7;
+      r[rd] = (r[rm] >>> imm5) >>> 0;
+    } else if ((insn & 0xffc0) === 0x4300) {
+      // orr rD, rM
+      const rm = (insn >>> 3) & 7;
+      const rd = insn & 7;
+      r[rd] = (r[rd] | r[rm]) >>> 0;
+    } else if ((insn & 0xf800) === 0x2800) {
+      // cmp rN, #imm8
+      const rn = (insn >>> 8) & 7;
+      const imm8 = insn & 0xff;
+      flagZ = r[rn] === imm8;
+      flagC = r[rn] >= imm8;
+    } else if ((insn & 0xf800) === 0x3800) {
+      // sub rD, #imm8
+      const rd = (insn >>> 8) & 7;
+      const imm8 = insn & 0xff;
+      flagC = r[rd] >= imm8;
+      r[rd] = (r[rd] - imm8) >>> 0;
+      flagZ = r[rd] === 0;
+    } else if ((insn & 0xff00) === 0xd300) {
+      // bcc
+      let off = insn & 0xff;
+      if (off & 0x80) off -= 0x100;
+      if (!flagC) pc += 2 + off * 2;
+    } else if ((insn & 0xff00) === 0xd100) {
+      // bne
+      let off = insn & 0xff;
+      if (off & 0x80) off -= 0x100;
+      if (!flagZ) pc += 2 + off * 2;
+    } else {
+      throw new Error(`Unexpected Thumb opcode 0x${insn.toString(16)} at pc=${pc - 2}`);
+    }
+  }
+  throw new Error('Thumb mod25 VM exceeded step budget');
+}
+
+test('Phase 10 PKHeX Legality: Thumb mod25 VM, Method 1 PID/IV/Nature, G5 constraints, G2 DVs & XORoshiro128+', () => {
+  // 1. Execute assembled ARMv4T Thumb mod25 machine code on edge cases
+  const mod25Code = assembleThumbMod25();
+  assert.equal(mod25Code.length, 24);
+  for (const v of [0, 1, 24, 25, 26, 99, 100, 0x12345678, 0xdeadbeef, 0xffffffff]) {
+    assert.equal(execThumbMod25(mod25Code, v), (v >>> 0) % 25);
+  }
+
+  // 2. G3 Method 1 PID/IV correlation + Synchro Nature preservation (1/100 = 81 extraRolls)
+  let seed = 0x1337c0de;
+  let shinies = 0;
+  for (let i = 0; i < 400; i++) {
+    const enc = simulateG3Method1Encounter(seed, 12345, 54321, 81, true);
+    assert.equal(enc.method1Valid, true, 'Corrélation Méthode 1 PID/IV brisée');
+    assert.equal(enc.finalNature, enc.origNature, 'Nature Synchro non préservée');
+    if (enc.shiny) shinies++;
+    seed = enc.nextSeed;
+  }
+  assert.ok(shinies >= 1, 'Aucun shiny généré sur 400 rencontres à 1/100');
+
+  // 3. G5 CalcPID: preserves gender byte & ability slot even on 1/1 guaranteed shiny
+  const g5 = simulateG5CalcPid(0xabcdef01, 42000, 1337, 0x7f, 1, 0xffffffff);
+  assert.equal(g5.shiny, true);
+  assert.equal(g5.genderPreserved, true);
+  assert.equal(g5.abilityPreserved, true);
+
+  // 4. G2 DV legality rules
+  assert.equal(isLegalShinyG2(0x2a, 0xaa), true);
+  assert.equal(isLegalShinyG2(0x1a, 0xaa), false); // Attack=1 not in shiny set
+  assert.equal(isLegalShinyG2(0x2b, 0xaa), false); // Defense=11 != 10
+
+  // 5. Switch XORoshiro128+ + < 16 legality
+  let s0 = 0x0123456789abcdefcn & 0xffffffffffffffffn;
+  let s1 = 0xfedcba9876543210n;
+  let foundSwitchShiny = false;
+  for (let i = 0; i < 50_000; i++) {
+    const step = xoroshiro128PlusNext(s0, s1);
+    s0 = step.s0;
+    s1 = step.s1;
+    const pid = Number(step.value & 0xffffffffn) >>> 0;
+    if (isLegalShinyPid(1000, 2000, pid, 16)) {
+      foundSwitchShiny = true;
+      break;
+    }
+  }
+  assert.equal(foundSwitchShiny, true);
 });

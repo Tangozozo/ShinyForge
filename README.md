@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
   <img src="https://img.shields.io/badge/100%25_Client--Side-Zero_Backend-16181D?style=flat-square" alt="100% Client-Side" />
   <img src="https://img.shields.io/badge/Générations-G2_→_G9-E09132?style=flat-square" alt="G2 to G9" />
-  <img src="https://img.shields.io/badge/Tests-24%2F24_Passing-2EA043?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-28%2F28_Passing-2EA043?style=flat-square" alt="Tests Passing" />
   <a href="https://tangozozo.github.io/ShinyForge/"><img src="https://img.shields.io/badge/Demo-GitHub_Pages-16181D?style=flat-square" alt="Live Demo" /></a>
 </p>
 
@@ -86,9 +86,10 @@ L'intégralité de la démarche d'ingénierie, des obstacles rencontrés lors de
 - [x] **Phase 7 — Architecture Plugins ROM Hacks (`src/core/plugins/`)** : registre déclaratif par signatures wildcard, idempotence « déjà patché », migration *Boundless Black 2*, plugins **CFRU** (*Unbound* / *Radical Red*), **`pokeemerald`-decomp**, **Drayano** (restauration `< 8` légal), streaming **Overlays NDS (Y9 / FAT)** et **diagnostic technique anonyme** sur ROM non reconnue.
 - [x] **Phase 8 — Web Worker, Export `.bps` & Granularité** : Web Worker typé zero-copy (`src/workers/patch.worker.ts`, BLZ NDS + LZ4 Switch) + encodeur **`.bps` (Beat Patch System v1)** paresseux pour GBA 32 Mo + toggles par source (G2 / 3DS) + levée optionnelle des shiny-locks (G5 / 3DS) + inspection du taux déjà patché.
 - [x] **Phase 9 — G8 & G9 Nintendo Switch 1 (dont *Légendes*)** : parser **NSO0** (`exefs/main`, décompression **LZ4** anti-bombe, extraction du Build ID) → scanner **ARM64 (AArch64)** → export **`<BUILD_ID>.ips` (IPS32)** et **`.pchtxt`** + onglet **Guide Switch** (Atmosphère / Ryujinx / Eden).
+- [x] **Phase 10 — Audit Légalité PKHeX, Préservation RNG & Smoke Tests UI** : simulateurs & validateurs natifs (`src/core/legality.ts` : DVs G2, Méthode 1 PID/IV + Nature Synchro G3/G4, genre/talent G5, XORoshiro128+ Switch), routine ARMv4T Thumb `mod25` vérifiée par VM, et smoke-tests UI/CSP/WCAG (`tests/smoke.test.ts`).
 
-### Prochaines étapes (v2.0 — voir [`docs/audit_roadmap.md`](docs/audit_roadmap.md))
-- [ ] **Phase 10 — Audit Légalité PKHeX** : validation complète PKHeX G2→G9 (Méthode 1, Synchro, œufs, XORoshiro128+) et tests sur binaires `exefs/main` Switch réels.
+### Suite (calibrage terrain)
+- [ ] Validation sur de vrais binaires `exefs/main` Switch (dont BDSP Unity IL2CPP) et ROM hacks communautaires via le rapport diagnostic anonyme.
 
 ---
 
@@ -121,13 +122,15 @@ src/
 │   ├── bytes.ts    # Helpers binaires partagés (ASCII, LE u32)
 │   ├── diagnostic.ts # Rapport technique anonyme sur ROM non reconnue
 │   ├── ips.ts      # Encodeur IPS standard
+│   ├── legality.ts # Validateurs & simulateurs RNG PKHeX (G2–G9, Méthode 1, XORoshiro128+)
 │   └── math.ts     # Calcul exact des relances PID
 ├── workers/
 │   └── patch.worker.ts # Web Worker typé (BLZ NDS & LZ4/ARM64 Switch)
 ├── main.ts         # Interface WCAG 2.2, streaming File.slice() & inspecteur ASM/Hex
 └── style.css       # Design system sobre (mode clair / fond noir)
 tests/
-└── patcher.test.ts # 24 tests unitaires (G2–G9, P0 sécurité, plugins, overlays Y9, BPS, Switch, shiny-locks)
+├── patcher.test.ts # 25 tests unitaires (G2–G9, P0 sécurité, plugins, overlays Y9, BPS, Switch, Phase 10)
+└── smoke.test.ts   # 3 smoke-tests UI/CSP/WCAG (zéro innerHTML, contrat DOM, onglets, defaults)
 docs/
 ├── journal_technique.md
 └── ShinyForge_Journal_Technique.pdf

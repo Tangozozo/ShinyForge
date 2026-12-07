@@ -182,3 +182,26 @@ export function assembleGbaRerollStub(
 
   return { bytes: out, lines };
 }
+
+// 24-byte ARMv4T Thumb-1 restoring-division modulo 25 routine (Synchro/Everstone nature preservation):
+// Input: r0 = unsigned 32-bit PID | Output: r1 = r0 % 25 | Clobbers: r0, r2, r3
+export function assembleThumbMod25(): Uint8Array {
+  const words = [
+    0x2100, // mov r1, #0
+    0x2220, // mov r2, #32
+    0x0049, // .loop: lsl r1, r1, #1
+    0x0fc3, // lsr r3, r0, #31
+    0x4319, // orr r1, r3
+    0x0040, // lsl r0, r0, #1
+    0x2919, // cmp r1, #25
+    0xd300, // bcc .no_sub
+    0x3919, // sub r1, #25
+    0x3a01, // .no_sub: sub r2, #1
+    0xd1f6, // bne .loop
+    0x4770, // bx lr
+  ];
+  const out = new Uint8Array(words.length * 2);
+  const view = new DataView(out.buffer);
+  words.forEach((w, i) => view.setUint16(i * 2, w, true));
+  return out;
+}

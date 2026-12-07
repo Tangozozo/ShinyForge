@@ -184,6 +184,13 @@ Suite de tests automatisés : **8 / 8 tests unitaires validés (`npm.cmd test`)*
 - **Accessibilité WCAG 2.2 & CI :** régions `aria-live="polite"`, navigation clavier `←`/`→`/`Home`/`End` sur `role="tablist"`, et restriction des permissions `pages: write` / `id-token: write` au seul job `deploy` dans `.github/workflows/ci-deploy.yml`.
 - **Qualité :** **24 / 24 tests unitaires** (`node --test tests/patcher.test.ts`), `tsc --noEmit` strict et `vite build` (ES2022) verts.
 
+### 7.6 Phase 10 — Audit Légalité PKHeX, Préservation RNG & Smoke Tests UI (v2.0)
+- **Validateurs & simulateurs RNG (`src/core/legality.ts`) :** vérification automatisée de la légalité native sur toute la chaîne : règles DVs G2 (`Def/Spd/Spc = 10`, `Atk ∈ {2,3,6,7,10,11,14,15}`), corrélation **Méthode 1 PID/IV** + préservation Nature/Synchro (`pid % 25`) en G3/G4 (notre hook `CreateBoxMon` s'exécutant avant la génération d'IVs, les 2 appels `Random()` suivants garantissent la corrélation Méthode 1), préservation genre/talent en G5, et **XORoshiro128+** (`< 16`) sur Switch G8–G9.
+- **Routine Thumb-1 `mod25` (`assembleThumbMod25`, 24 octets) :** division restauratrice 32-bit sans `UDIV` pour la préservation de nature Synchro/Pierre Stase sur ARMv4T/ARM9, validée bit à bit par une VM Thumb-1 dédiée dans `tests/patcher.test.ts`.
+- **Smoke-tests UI, Sécurité P0 & WCAG 2.2 (`tests/smoke.test.ts`) :** exécutés automatiquement par `npm test` et en CI (zéro dépendance) — vérifient la CSP stricte, l'absence totale d'`innerHTML` dans `src/`, la correspondance exacte des IDs DOM entre `src/main.ts` et `index.html`, les régions `aria-live`, et le fait que `#chk-unlock-locks` reste décoché par défaut.
+- **Qualité finale :** **28 / 28 tests verts** (`tests/patcher.test.ts` + `tests/smoke.test.ts`), `tsc --noEmit` et `vite build` sans erreur.
+
+
 
 
 
