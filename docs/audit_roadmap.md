@@ -1,12 +1,14 @@
 # ShinyForge — Roadmap Complète & Plan d'Action Unifié (v1.1 → v2.0)
 
-> **État actuel (v1.0 — Socle officiel G2 → G7 opérationnel) :**
-> - **G2 GBC** (Or / Argent / Cristal) — Validé émulateur *(Cristal FR)*
-> - **G3 GBA** (R/S/É / RF/VF) — Validé émulateur *(Émeraude FR)*
-> - **G4 NDS** (DPPl / HGSS) — Validé émulateur *(Platine FR, SoulSilver FR)*
-> - **G5 NDS** (N/B / N2/B2 + *Boundless Black 2*) — Validé émulateur *(Blanc FR)* · vérifié *(Blanc 2 / Noir 2)*
-> - **G6–G7 3DS** (X/Y / ROSA / S/L / US/UL → `code.ips`) — Validé émulateur *(Pokémon X sur Azahar)*
-> - **Qualité actuelle :** 8/8 tests unitaires (`node --test`), build TypeScript strict + Vite, 0 dépendance runtime, dossier technique (`docs/journal_technique.md` + PDF).
+> **État actuel (v1.3 — Socle G2 → G9, P0 Sécurité, Plugins ROM Hacks, `.bps`, Web Worker & Switch 1 opérationnels) :**
+> - **G2 GBC** (Or / Argent / Cristal + toggles par source) — Validé émulateur *(Cristal FR)*
+> - **G3 GBA** (R/S/É / RF/VF + plugins CFRU / `pokeemerald`-decomp + `.bps` > 16 Mo) — Validé émulateur *(Émeraude FR)*
+> - **G4 NDS** (DPPl / HGSS + overlays Y9/FAT + plugin Drayano) — Validé émulateur *(Platine FR, SoulSilver FR)*
+> - **G5 NDS** (N/B / N2/B2 + *Boundless Black 2* en plugin + levée optionnelle shiny-locks) — Validé émulateur *(Blanc FR)* · vérifié *(Blanc 2 / Noir 2)*
+> - **G6–G7 3DS** (X/Y / ROSA / S/L / US/UL → `code.ips` + toggles + shiny-locks + Guide Luma3DS) — Validé émulateur *(Pokémon X, ROSA, Soleil)*
+> - **G8–G9 Switch 1** (`exefs/main` NSO0 + LZ4 + ARM64 → `<BUILD_ID>.ips` IPS32 / `.pchtxt` + Guide Switch) — Implémenté (tests unitaires verts ; calibrage sur vrais `exefs/main` en attente)
+> - **Qualité actuelle :** 24/24 tests unitaires (`node --test`), build TypeScript strict + Vite ES2022 + Web Worker zero-copy, 0 dépendance runtime, WCAG 2.2, CI moindre privilège, dossier technique ([`docs/journal_technique.md`](journal_technique.md)).
+> - **Reste à faire :** Phase 10 (Audit Légalité PKHeX / préservation nature Synchro) + validation sur vrais binaires Switch (`exefs/main`, dont BDSP Unity IL2CPP) et ROM hacks réels.
 
 ---
 

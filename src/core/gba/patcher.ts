@@ -6,8 +6,11 @@ import {
   encodeThumbLongJump,
   type AssembledStub,
 } from '../asm/thumb.ts';
+import { readAscii } from '../bytes.ts';
 import { encodeIpsPatch, type PatchHunk } from '../ips.ts';
 import { computeRerollPlan, type RerollPlan } from '../math.ts';
+import { detectGbaPlugin } from '../plugins/registry.ts';
+import type { GbaHookPluginData } from '../plugins/gba-cfru.ts';
 
 const NINTENDO_LOGO_PREFIX = [0x24, 0xff, 0xae, 0x51, 0x69, 0x9a, 0xa2, 0x21];
 
@@ -54,26 +57,19 @@ export interface GbaAnalysis {
   hookOffset: number | null;
   returnOffset: number | null;
   freeSpaceOffset: number | null;
+  alreadyPatched: boolean;
+  existingExtraRolls: number | null;
+  pluginMatch: { pluginId: string; pluginName: string; summary: string } | null;
   readyToPatch: boolean;
   warnings: string[];
 }
 
 export interface GbaPatchResult {
   patched: Uint8Array;
-  ipsPatch: Uint8Array;
+  ipsPatch: Uint8Array | null;
   hunks: PatchHunk[];
   stub: AssembledStub;
   plan: RerollPlan;
-}
-
-function readAscii(bytes: Uint8Array, start: number, len: number): string {
-  let out = '';
-  for (let i = start; i < start + len && i < bytes.length; i++) {
-    const c = bytes[i];
-    if (c === 0) break;
-    if (c >= 0x20 && c <= 0x7e) out += String.fromCharCode(c);
-  }
-  return out.trim();
 }
 
 export function parseGbaHeader(bytes: Uint8Array): GbaHeader {
@@ -181,20 +177,101 @@ export function findFreeSpace(bytes: Uint8Array, neededBytes: number): number | 
   return null;
 }
 
+// Detect whether a ShinyForge Thumb reroll stub is already injected into this GBA ROM and read its extraRolls.
+function detectAlreadyPatchedGba(bytes: Uint8Array): { offset: number; extraRolls: number } | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let off = 0x200; off <= bytes.length - 0x60; off += 4) {
+    if (
+      bytes[off] === 0x70 &&
+      bytes[off + 1] === 0xb5 &&
+      bytes[off + 2] === 0x94 &&
+      bytes[off + 3] === 0x7a &&
+      bytes[off + 0x2a] === 0x08 &&
+      bytes[off + 0x2b] === 0x28 &&
+      bytes[off + 0x54] === 0x18 &&
+      bytes[off + 0x55] === 0x47
+    ) {
+      return { offset: off, extraRolls: view.getUint32(off + 0x58, true) };
+    }
+  }
+  return null;
+}
+
+function describeExistingRolls(extraRolls: number): string {
+  if (extraRolls === 0xffffffff) return '1/1 garanti';
+  const rolls = extraRolls + 1;
+  const prob = 1 - Math.pow(1 - 1 / 8192, rolls);
+  return `~1/${(1 / prob).toFixed(1)} (${rolls} tirages PID)`;
+}
+
 export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
   const header = parseGbaHeader(bytes);
   const warnings: string[] = [];
+  const existing = detectAlreadyPatchedGba(bytes);
+  const alreadyPatched = existing !== null;
+  const existingExtraRolls = existing?.extraRolls ?? null;
+
+  if (existing !== null) {
+    warnings.push(
+      `ROM GBA déjà patchée par ShinyForge (taux actuel : ${describeExistingRolls(existing.extraRolls)}). Utilise ta ROM originale pour changer de taux.`
+    );
+  }
+
+  // Scan Random() and free space ONCE (avoids re-scanning 32 MB ROMs across plugins + vanilla)
+  const randomOffset = findRandomFunction(bytes);
+  const freeSpaceOffset = findFreeSpace(bytes, 0x64);
+
+  const pluginHit = detectGbaPlugin({ bytes, header, randomOffset, freeSpaceOffset });
+  if (pluginHit && pluginHit.plugin.priority >= 100) {
+    const d = pluginHit.detection.data as GbaHookPluginData;
+    if (pluginHit.detection.warnings) warnings.push(...pluginHit.detection.warnings);
+    return {
+      header,
+      randomOffset: d.randomOffset,
+      hookOffset: d.hookOffset,
+      returnOffset: d.returnOffset,
+      freeSpaceOffset: d.freeSpaceOffset,
+      alreadyPatched: alreadyPatched || pluginHit.detection.alreadyPatched,
+      existingExtraRolls,
+      pluginMatch: {
+        pluginId: pluginHit.detection.pluginId,
+        pluginName: pluginHit.detection.pluginName,
+        summary: pluginHit.detection.summary,
+      },
+      readyToPatch: !alreadyPatched && !pluginHit.detection.alreadyPatched,
+      warnings,
+    };
+  }
+
+  const hook = findCreateBoxMonHook(bytes);
+
+  if (hook === null && pluginHit) {
+    const d = pluginHit.detection.data as GbaHookPluginData;
+    if (pluginHit.detection.warnings) warnings.push(...pluginHit.detection.warnings);
+    return {
+      header,
+      randomOffset: d.randomOffset,
+      hookOffset: d.hookOffset,
+      returnOffset: d.returnOffset,
+      freeSpaceOffset: d.freeSpaceOffset,
+      alreadyPatched: alreadyPatched || pluginHit.detection.alreadyPatched,
+      existingExtraRolls,
+      pluginMatch: {
+        pluginId: pluginHit.detection.pluginId,
+        pluginName: pluginHit.detection.pluginName,
+        summary: pluginHit.detection.summary,
+      },
+      readyToPatch: !alreadyPatched && !pluginHit.detection.alreadyPatched,
+      warnings,
+    };
+  }
 
   if (!header.isOfficialGen3) {
     warnings.push(`Game Code "${header.gameCode}" non reconnu comme un jeu Pokémon G3 officiel.`);
   }
-
-  const randomOffset = findRandomFunction(bytes);
   if (randomOffset === null) {
     warnings.push('Routine PRNG Random() (constantes LCG 0x41C64E6D / 0x6073) introuvable.');
   }
-
-  const hook = findCreateBoxMonHook(bytes);
   if (hook === null) {
     warnings.push('Routine CreateBoxMon (chargement OTID joueur) introuvable dans cette ROM.');
   } else if (header.isOfficialGen3 && header.gameCode.slice(0, 3) !== 'BPE') {
@@ -202,10 +279,12 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
       `Note ${header.gameName} : hook CreateBoxMon validé sur Émeraude ; vérifie la stabilité en émulateur sur cette révision.`
     );
   }
-
-  const freeSpaceOffset = findFreeSpace(bytes, 0x64);
   if (freeSpaceOffset === null) {
     warnings.push('Aucun bloc libre (0xFF, 100 octets) trouvé dans cette ROM.');
+  } else if (freeSpaceOffset + 0x64 > 0xffffff) {
+    warnings.push(
+      'Espace libre au-delà de 16 Mo : export ROM .gba et patch .bps actifs (.ips limité à 16 Mo).'
+    );
   }
 
   return {
@@ -214,7 +293,10 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
     hookOffset: hook?.hookOffset ?? null,
     returnOffset: hook?.returnOffset ?? null,
     freeSpaceOffset,
-    readyToPatch: randomOffset !== null && hook !== null && freeSpaceOffset !== null,
+    alreadyPatched,
+    existingExtraRolls,
+    pluginMatch: null,
+    readyToPatch: !alreadyPatched && randomOffset !== null && hook !== null && freeSpaceOffset !== null,
     warnings,
   };
 }
@@ -244,11 +326,14 @@ export function patchGbaRom(
   const hookBytes = encodeThumbLongJump(analysis.hookOffset, analysis.freeSpaceOffset);
 
   const patched = new Uint8Array(sourceBytes);
+  const hookLabel = analysis.pluginMatch
+    ? `Hook ${analysis.pluginMatch.pluginName} (saut long ARMv4T)`
+    : 'Hook CreateBoxMon (saut long ARMv4T vers routine PID)';
 
   const hunks: PatchHunk[] = [
     {
       offset: analysis.hookOffset,
-      label: 'Hook CreateBoxMon (saut long ARMv4T vers routine PID)',
+      label: hookLabel,
       before: sourceBytes.slice(analysis.hookOffset, analysis.hookOffset + hookBytes.length),
       after: hookBytes,
     },
@@ -264,7 +349,8 @@ export function patchGbaRom(
     patched.set(hunk.after, hunk.offset);
   }
 
-  const ipsPatch = encodeIpsPatch(hunks, sourceBytes);
+  const fitsIps = hunks.every((h) => h.offset + h.after.length <= 0xffffff);
+  const ipsPatch = fitsIps ? encodeIpsPatch(hunks, sourceBytes) : null;
 
   return { patched, ipsPatch, hunks, stub, plan };
 }

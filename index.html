@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';"
+      content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';"
     />
-    <title>ShinyForge — Patcher PID Pokémon (G2 → G7 · 100 % Légal)</title>
+    <title>ShinyForge — Patcher PID Pokémon (G2 → G9 · 100 % Légal)</title>
   </head>
   <body>
     <div id="app">
@@ -26,6 +26,7 @@
           <span class="gen-item is-active" id="nav-g3">G3 GBA</span>
           <span class="gen-item is-active" id="nav-g45">G4–G5 NDS</span>
           <span class="gen-item is-active" id="nav-g67">G6–G7 3DS</span>
+          <span class="gen-item is-active" id="nav-g89">G8–G9 Switch</span>
         </nav>
 
         <div class="topbar-actions">
@@ -43,18 +44,27 @@
               <span class="hint-inline">Fichier local uniquement</span>
             </div>
 
-            <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Déposer une ROM GBC, GBA, NDS, 3DS ou code.bin">
-              <input id="file-input" type="file" accept=".gba,.gbc,.gb,.nds,.3ds,.bin" hidden />
+            <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Déposer une ROM GBC, GBA, NDS, 3DS, code.bin ou exefs/main Switch">
+              <input id="file-input" type="file" hidden />
               <svg class="drop-svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" aria-hidden="true">
                 <path d="M12 16V4m0 0-4 4m4-4 4 4" />
                 <path d="M4 16v3h16v-3" />
               </svg>
-              <p class="drop-title">Dépose <code>.gbc</code>, <code>.gba</code>, <code>.nds</code>, <code>.3ds</code> ou <code>code.bin</code></p>
-              <p class="drop-sub">G2 → G7 (Or/Cristal · Émeraude · Platine/HGSS/NB · X/Y/ROSA/SL/USUL) — 100 % local.</p>
+              <p class="drop-title">Dépose <code>.gbc</code>, <code>.gba</code>, <code>.nds</code>, <code>.3ds</code>, <code>code.bin</code> ou <code>main</code> (Switch)</p>
+              <p class="drop-sub">G2 → G9 (GBC · GBA · NDS · 3DS · Switch 1 NSO0) — 100 % local.</p>
             </div>
 
             <dl id="rom-meta" class="meta-list hidden"></dl>
             <div id="rom-warnings" class="notice-warn hidden" role="alert"></div>
+            <div id="rom-diagnostic" class="diag-box hidden">
+              <div class="diag-head">
+                <strong>Diagnostic scanners</strong>
+                <button type="button" id="btn-copy-diag" class="btn-diag-copy">
+                  Copier le rapport anonyme
+                </button>
+              </div>
+              <ul id="diag-list" class="diag-list"></ul>
+            </div>
           </section>
 
           <section class="block">
@@ -79,7 +89,7 @@
               </div>
             </div>
 
-            <div class="rate-summary">
+            <div class="rate-summary" aria-live="polite">
               <div class="rate-row">
                 <span>Taux réel obtenu</span>
                 <strong id="actual-rate">1 / 100,4</strong>
@@ -93,11 +103,23 @@
                 <strong id="actual-pct">0,996 %</strong>
               </div>
             </div>
-            <p id="rate-note" class="rate-note hidden"></p>
+            <p id="rate-note" class="rate-note hidden" aria-live="polite"></p>
+            <div id="source-toggles" class="source-toggles hidden" role="group" aria-label="Sources de rencontre">
+              <label id="src-wild-wrap"><input type="checkbox" id="chk-src-wild" checked /> <span id="src-wild-label">Sauvages</span></label>
+              <label id="src-static-wrap"><input type="checkbox" id="chk-src-static" checked /> <span>Starters &amp; Dons</span></label>
+              <label id="src-egg-wrap"><input type="checkbox" id="chk-src-egg" checked /> <span>Œufs</span></label>
+            </div>
+            <label id="unlock-locks-wrap" class="lock-toggle hidden">
+              <input type="checkbox" id="chk-unlock-locks" />
+              <span>
+                <strong>Lever les shiny-locks</strong> (G5 / 3DS)
+                <small>Débloque les légendaires verrouillés (hors légalité PKHeX / HOME)</small>
+              </span>
+            </label>
           </section>
 
           <section class="block block-actions">
-            <p id="ready-banner" class="ready-line hidden">
+            <p id="ready-banner" class="ready-line hidden" aria-live="polite">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
                 <polyline points="20 6 9 17 4 12" />
               </svg>
@@ -127,6 +149,9 @@
               </button>
               <button type="button" class="tab" data-tab="guide" role="tab" aria-selected="false">
                 Guide 3DS (Luma)
+              </button>
+              <button type="button" class="tab" data-tab="guide-nx" role="tab" aria-selected="false">
+                Guide Switch
               </button>
             </div>
 
@@ -234,6 +259,72 @@
               <p class="guide-emu">
                 <strong>Sur émulateur (Azahar / Citra) :</strong> clic droit sur le jeu → <em>Ouvrir le dossier des mods</em> → placer <code>code.ips</code> dans <code>load/mods/&lt;TITLE_ID&gt;/code.ips</code>.
               </p>
+            </article>
+          </div>
+
+          <div id="tab-guide-nx" class="sheet-scroll hidden">
+            <article class="guide-sheet">
+              <h3>Installer un patch <code>&lt;BUILD_ID&gt;.ips</code> sur Nintendo Switch 1 (Atmosphère / Ryujinx / Eden)</h3>
+              <p class="guide-intro">
+                Ce guide explique comment activer un patch ShinyForge (IPS32 ou <code>.pchtxt</code>) généré à partir du fichier
+                <code>exefs/main</code> (format NSO0, jamais de <code>.xci</code>/<code>.nsp</code> ni de clés) sur une console
+                <strong>déjà équipée d’Atmosphère</strong> ou sur émulateur Switch.
+              </p>
+
+              <div class="guide-safe" role="note">
+                <strong>Zéro risque de brick · 100 % réversible</strong>
+                <p>
+                  Le patch ne modifie ni la mémoire interne (SysNAND/emuMMC) ni ta sauvegarde. Il s’agit d’un fichier
+                  de quelques dizaines d’octets appliqué en RAM par Atmosphère ou l’émulateur au lancement du jeu.
+                  Pour revenir au taux d’origine, supprime simplement le fichier <code>.ips</code> ou <code>.pchtxt</code>.
+                </p>
+              </div>
+
+              <h4>Prérequis</h4>
+              <ul class="guide-list">
+                <li>Le fichier <code>exefs/main</code> extrait de la <strong>même mise à jour</strong> que celle installée sur ta console ou ton émulateur (le <code>BUILD_ID</code> change à chaque mise à jour du jeu).</li>
+                <li>Une Nintendo Switch déjà configurée avec <strong>Atmosphère</strong>, ou un émulateur (<strong>Ryujinx / Eden</strong>).</li>
+              </ul>
+
+              <h4>Sur Nintendo Switch (Atmosphère)</h4>
+              <ol class="guide-steps">
+                <li>Éteins la console et insère la carte microSD dans ton PC (ou utilise le transfert SD habituel).</li>
+                <li>Crée le dossier <code>/atmosphere/exefs_patches/ShinyForge/</code> à la racine de la carte SD.</li>
+                <li>Copie-y le fichier IPS32 téléchargé en conservant exactement son nom <code>&lt;BUILD_ID&gt;.ips</code> :
+                  <div class="guide-path"><code id="guide-nx-path">/atmosphere/exefs_patches/ShinyForge/&lt;BUILD_ID&gt;.ips</code></div>
+                </li>
+                <li>Remets la carte microSD dans la Switch et lance ton jeu Pokémon : le patch est actif immédiatement sur ta sauvegarde existante.</li>
+              </ol>
+
+              <h4>Sur émulateur (Ryujinx / Eden)</h4>
+              <ol class="guide-steps">
+                <li>Fais un clic droit sur ton jeu Pokémon → <strong>Ouvrir le répertoire des mods</strong>.</li>
+                <li>Crée un sous-dossier <code>ShinyForge/exefs/</code> et déposes-y <code>&lt;BUILD_ID&gt;.ips</code> (ou le fichier <code>.pchtxt</code>).</li>
+                <li>Vérifie dans les propriétés du jeu que le mod <strong>ShinyForge</strong> est bien coché, puis lance le jeu.</li>
+              </ol>
+
+              <h4>Title IDs officiels (Pokémon Switch 1)</h4>
+              <table class="asm-table guide-table">
+                <thead>
+                  <tr>
+                    <th>Jeu</th>
+                    <th>Title ID</th>
+                    <th>Dossier mods (Ryujinx / Eden)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td>Pokémon Let’s Go, Pikachu</td><td><code>010003F003A34000</code></td><td><code>mods/contents/010003F003A34000/ShinyForge/exefs/</code></td></tr>
+                  <tr><td>Pokémon Let’s Go, Évoli</td><td><code>0100187003A36000</code></td><td><code>mods/contents/0100187003A36000/ShinyForge/exefs/</code></td></tr>
+                  <tr><td>Pokémon Épée</td><td><code>0100ABF008968000</code></td><td><code>mods/contents/0100ABF008968000/ShinyForge/exefs/</code></td></tr>
+                  <tr><td>Pokémon Bouclier</td><td><code>01008DB008C2C000</code></td><td><code>mods/contents/01008DB008C2C000/ShinyForge/exefs/</code></td></tr>
+                  <tr><td>Pokémon Diamant Étincelant</td><td><code>0100000011D90000</code></td><td><code>mods/contents/0100000011D90000/ShinyForge/exefs/</code></td></tr>
+                  <tr><td>Pokémon Perle Scintillante</td><td><code>010018E011D92000</code></td><td><code>mods/contents/010018E011D92000/ShinyForge/exefs/</code></td></tr>
+                  <tr><td>Légendes Pokémon : Arceus</td><td><code>01001F5010DFA000</code></td><td><code>mods/contents/01001F5010DFA000/ShinyForge/exefs/</code></td></tr>
+                  <tr><td>Pokémon Écarlate</td><td><code>0100A3D008C5C000</code></td><td><code>mods/contents/0100A3D008C5C000/ShinyForge/exefs/</code></td></tr>
+                  <tr><td>Pokémon Violet</td><td><code>01008F6008C5E000</code></td><td><code>mods/contents/01008F6008C5E000/ShinyForge/exefs/</code></td></tr>
+                  <tr><td>Légendes Pokémon : Z-A</td><td><code>0100F43008C44000</code></td><td><code>mods/contents/0100F43008C44000/ShinyForge/exefs/</code></td></tr>
+                </tbody>
+              </table>
             </article>
           </div>
         </section>

@@ -136,3 +136,54 @@ Suite de tests automatisés : **8 / 8 tests unitaires validés (`npm.cmd test`)*
 | **G4/G5 (NDS)** | Pas de place pour agrandir `arm9.bin` en ajoutant un `autoload` ITCM | Sur Platine, seuls 40 octets séparent `arm9.bin` d'`arm9OvlOffset` | Injection dans les chaînes statiques Lotcheck `[SDK+NINTENDO:` (`0x0BC4` / `0x1050`), hors Secure Area et hors flux BLZ |
 | **G4 (SoulSilver) & G5 (Blanc)** | SoulSilver ne boot pas ; Blanc freeze lors du dialogue avec la mère | `MIi_UncompressBackward` décompresse **en place** en RAM : compresser jusqu'à `0x4000` créait un chevauchement `outPos < inPos` (1 136 o corrompus sur SoulSilver, 24 o à `0x4009` sur Blanc) | Coupure au point optimal `T = argmax(rawSoFar - cmpSoFar)` garantissant `outPos >= inPos` partout + vérification `blzDecompressInPlace` |
 
+---
+
+## 7. v1.1 → v1.2 — Durcissement P0, Phases 5–6, Guide Luma3DS & Phase 7 (Plugins ROM Hacks)
+
+### 7.1 Durcissement Sécurité & Robustesse (v1.1 / P0)
+- **AppSec / XSS & Confidentialité :** suppression totale d'`innerHTML` dans `src/main.ts` (construction DOM via `textContent`), ajout d'une CSP stricte (`default-src 'none'; connect-src 'none'`), suppression des polices tierces (polices système uniquement).
+- **Robustesse binaire :**
+  - Codec BLZ (`src/core/nds/blz.ts`) : plafond anti-bombe (`16 Mo` NDS / `32 Mo` 3DS), bornes strictes sur `inPos` / `outPos` / `refPos` et vérification `outPos === start`.
+  - Encodeur IPS (`src/core/ips.ts`) : gestion du marqueur `EOF` (`0x454F46`) sur chaque chunk découpé et rejet propre des offsets `> 16 Mo`.
+  - Parser `.3ds` multi-tranches (`parse3dsHeaderFromSlices`) pour les ExeFS situés au-delà des 64 premiers Ko.
+
+### 7.2 Phases 5 & 6 — CI/CD, Guide Luma3DS & Validation ROSA / Soleil
+- **CI/CD GitHub Actions → GitHub Pages** (`.github/workflows/ci-deploy.yml`) : exécution automatique de `node --test`, `tsc --noEmit` et `vite build` puis déploiement sur `https://tangozozo.github.io/ShinyForge/`.
+- **Onglet « Guide 3DS (Luma) » :** procédure pas à pas sans risque de brick (`/luma/titles/<TITLE_ID>/code.ips`), dynamique selon le Title ID détecté.
+- **Précision & Couverture officielle :** affichage du taux réel encodé par l'immédiat rotatif ARM11 (`encodeArmImm12`), debounce + `localStorage`, auto-décompression BLZ sur `code.bin` autonome, fallback dynamique `IsRareColor` G7 et fenêtre élargie `SaveData_Ptr` sur Diamant/Perle. **ROSA** et **Pokémon Soleil** validés en émulateur.
+
+### 7.3 Phase 7 — Architecture Plugins ROM Hacks, Overlays Y9 & Diagnostic Anonyme
+- **Registre déclaratif (`src/core/plugins/`) :**
+  - `matcher.ts` : scanner de patterns hex avec wildcards (`??`) et alignement configurable.
+  - `nds-boundless-bw2.ts` : migration propre de *Boundless Black 2* hors de `src/core/nds/patcher.ts`.
+  - `gba-cfru.ts` : support **CFRU** (*Pokémon Unbound*, *Radical Red* et ROMs FireRed étendues à 32 Mo, avec désactivation gracieuse de l'export `.ips` au-delà de 16 Mo).
+  - `gba-pokeemerald.ts` : support **`pokeemerald`-decomp** compilé sous `arm-none-eabi-gcc` moderne.
+  - `nds-drayano.ts` : détection des patchs shiny non-légaux sur hacks Drayano (*Renegade Platinum*, *Sacred Gold*, *Blaze Black 2*, ex. `cmp r0, #0x80` 1/512) avec **restauration automatique de `cmp r0, #8`** avant injection des relances PID légales.
+  - **Idempotence :** détection des ROMs GBA et NDS déjà patchées par ShinyForge pour empêcher tout double-patch destructif.
+- **Overlays NDS en streaming (`src/core/nds/overlays.ts`) :** lecture ciblée des tables **Y9** (`0x50`/`0x54`) et **FAT** (`0x48`/`0x4C`) via `File.slice()`, décompression/recompression BLZ vérifiée par round-trip et mise à jour de la taille compressée dans Y9.
+- **Diagnostic technique anonyme (`src/core/diagnostic.ts`) :** affichage d'une checklist des scanners (`PRNG`, `CheckShiny`, `Hook`, `FreeSpace`, `Overlays`, `Idempotence`) et copie d'un rapport Markdown anonyme (en-tête, taille, SHA-256, zéro donnée de sauvegarde) dès qu'une ROM n'est pas reconnue.
+
+### 7.4 Phases 8 & 9 — Export `.bps`, Web Worker & Support Switch 1 (G8–G9)
+- **Encodeur `.bps` (`src/core/bps.ts`) :** implémentation conforme Beat Patch System v1 (entiers VLI + triple CRC-32 source/cible/patch) permettant d'exporter des patchs pour les ROMs GBA 32 Mo (CFRU/Unbound) au-delà de la limite 16 Mo d'IPS.
+- **Web Worker (`src/workers/patch.worker.ts`) :** déportation des décompressions BLZ (NDS) et LZ4 + scan ARM64 (Switch 1) hors du thread UI, avec fallback automatique sur le thread principal.
+- **Switch 1 NSO0 + ARM64 (`src/core/nx/lz4.ts`, `nso.ts`, `patcher.ts`) :**
+  - Décompression LZ4 bloc bornée (plafond 128 Mo) du segment `.text` de `exefs/main` et extraction du `Build ID` (`0x40..0x5F`) sans jamais manipuler de `.xci`/`.nsp` ni `prod.keys`.
+  - Localisation AArch64 de `IsRareColor` (`cmp wN, #0x10` + `cset w0, lo` + `ret`, `< 16` intact) et des boucles de relances PID autour de ses appelants `bl`.
+  - Encodage exact `cmp wC, #R` (immédiat 12-bit AArch64 couvrant `1/4096` → `1/2` sans approximation) ou `nop` (`0xD503201F`) en mode `1/1`, puis export **`<BUILD_ID>.ips` (IPS32)** et **`.pchtxt`**.
+  - Onglet **« Guide Switch »** pas à pas (Atmosphère `/atmosphere/exefs_patches/ShinyForge/<BUILD_ID>.ips` + Ryujinx / Eden + tableau des Title IDs officiels G8–G9).
+
+### 7.5 Finitions Produit, Perf Worker, Accessibilité & Sécurité CI (v1.3)
+- **Levée optionnelle des shiny-locks (G5 NDS & G6–G7 3DS) :** case à cocher décochée par défaut avec avertissement explicite de non-conformité PKHeX / HOME. En G5 (`CalcPID`), le stub bascule de `cmp r0, #2; bne .ret` à `cmp r0, #1; beq .ret` (même taille de 88 octets, préservant les shiny forcés). Sur 3DS (`CoreData::Setup`), la branche `cmp rX, #2; beq <NO_RARE>` est neutralisée par `nop` (`0xE320F000`).
+- **Granularité par source de rencontre :** toggles indépendants **Sauvages / Starters & Dons / Œufs** sur G2 GBC (`BattleRandom`, `Random`, `InitEgg`) et **Rencontres & Fixes / Œufs** sur 3DS (`CoreData::Setup`, `CreateEgg`).
+- **Inspection d'une ROM déjà patchée (G3 GBA & G4–G5 NDS) :** lecture directe d'`extraRolls` dans le stub injecté pour afficher le taux actuellement présent avant de bloquer le double-patch.
+- **Optimisation mémoire & fluidité (Audit Ponytail) :**
+  - Transfert **zero-copy** (`[nsoBytes.buffer]`) vers le Web Worker (-50 % pic RAM sur Switch 40–60 Mo) et snapshot des 3 mots ARM64 dans `NxAnalysis` (0 ms sur changement de taux, zéro re-décompression LZ4).
+  - Recompression **BLZ NDS déportée dans le Web Worker** avec garde de séquence (`patchRenderSeq`) et timeout 20 s + `terminate()`.
+  - Encodage **`.bps` paresseux** (calculé uniquement au clic d'export au lieu de hacher 64 Mo de CRC-32 à chaque preview sur GBA 32 Mo).
+  - Factorisation des helpers binaires (`src/core/bytes.ts`), suppression des `any` dans le registre plugins et typage bout-en-bout `WorkerResultMap`.
+- **Accessibilité WCAG 2.2 & CI :** régions `aria-live="polite"`, navigation clavier `←`/`→`/`Home`/`End` sur `role="tablist"`, et restriction des permissions `pages: write` / `id-token: write` au seul job `deploy` dans `.github/workflows/ci-deploy.yml`.
+- **Qualité :** **24 / 24 tests unitaires** (`node --test tests/patcher.test.ts`), `tsc --noEmit` strict et `vite build` (ES2022) verts.
+
+
+
+

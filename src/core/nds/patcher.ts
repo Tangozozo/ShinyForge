@@ -2,8 +2,13 @@
 // Reads only the 512-byte header + arm9.bin (~600 KB) so 512 MB ROMs run in < 50 ms in browser.
 
 import type { AsmLine, AssembledStub } from '../asm/thumb.ts';
+import { readAscii } from '../bytes.ts';
 import type { PatchHunk } from '../ips.ts';
 import { computeRerollPlan, type RerollPlan } from '../math.ts';
+import { ndsBoundlessBw2Plugin, type BoundlessBw2Data } from '../plugins/nds-boundless-bw2.ts';
+import type { DrayanoModData } from '../plugins/nds-drayano.ts';
+import { detectNdsPlugin } from '../plugins/registry.ts';
+import type { PluginDetection } from '../plugins/types.ts';
 import {
   blzCompress,
   blzDecompress,
@@ -80,8 +85,13 @@ export interface NdsAnalysis {
   arm9DecompSize: number;
   mode: NdsHookMode;
   isShinyOffset: number | null;
+  restoreIsShinyOffset: number | null;
   officialHook: NdsOfficialHook | null;
   rerollSites: NdsRerollSite[];
+  alreadyPatched: boolean;
+  existingExtraRolls: number | null;
+  pluginMatch: { pluginId: string; pluginName: string; summary: string } | null;
+  boundlessDetection?: PluginDetection<BoundlessBw2Data>;
   readyToPatch: boolean;
   warnings: string[];
 }
@@ -90,16 +100,6 @@ export interface NdsPatchResult {
   hunks: PatchHunk[];
   stub: AssembledStub;
   plan: RerollPlan;
-}
-
-function readAscii(bytes: Uint8Array, start: number, len: number): string {
-  let out = '';
-  for (let i = start; i < start + len && i < bytes.length; i++) {
-    const c = bytes[i];
-    if (c === 0) break;
-    if (c >= 0x20 && c <= 0x7e) out += String.fromCharCode(c);
-  }
-  return out.trim();
 }
 
 export function parseNdsHeader(headerBytes: Uint8Array, totalRomSize: number): NdsHeader {
@@ -330,76 +330,41 @@ function findGen5OfficialHook(arm9Dec: Uint8Array, ramAddr: number): NdsOfficial
   return null;
 }
 
-// Detect existing Swan/CTRMap legal PID reroll loops in ARM9 autoload (e.g. Boundless Black 2)
-function findExistingRerollCounters(
-  arm9Dec: Uint8Array
-): { decompOffset: number; opcodeByte: number; currentImm: number; addBias: number; label: string }[] {
-  const found: { decompOffset: number; opcodeByte: number; currentImm: number; addBias: number; label: string }[] = [];
-
-  // Pattern 1: `cmp r3, #2; bne +0x28; mov r6, #N; mov r1, r4; mov r0, r5` -> 02 2b 14 d1 ?? 26 21 00 28 00
-  for (let off = 0; off <= arm9Dec.length - 10; off += 2) {
+// Detect whether a ShinyForge G4 or G5 Thumb stub is already injected in the ARM9 SDK cave (< 0x4000)
+// and read its currently encoded extraRolls.
+function detectAlreadyPatchedNds(arm9Dec: Uint8Array): { gen: 4 | 5; offset: number; extraRolls: number } | null {
+  const view = new DataView(arm9Dec.buffer, arm9Dec.byteOffset, arm9Dec.byteLength);
+  const limit = Math.min(arm9Dec.length - 0x64, 0x3f00);
+  for (let off = 0x800; off < limit; off += 4) {
+    // Gen 4 stub: `push {r0-r2, r4-r7, lr}` (f7 b5) + `cmp r0, #8` (08 28) at +0x3c -> extraRolls at +0x60
     if (
-      arm9Dec[off] === 0x02 &&
-      arm9Dec[off + 1] === 0x2b &&
-      arm9Dec[off + 2] === 0x14 &&
-      arm9Dec[off + 3] === 0xd1 &&
-      arm9Dec[off + 5] === 0x26 &&
-      arm9Dec[off + 6] === 0x21 &&
-      arm9Dec[off + 7] === 0x00 &&
-      arm9Dec[off + 8] === 0x28 &&
-      arm9Dec[off + 9] === 0x00
+      arm9Dec[off] === 0xf7 &&
+      arm9Dec[off + 1] === 0xb5 &&
+      arm9Dec[off + 0x3c] === 0x08 &&
+      arm9Dec[off + 0x3d] === 0x28
     ) {
-      found.push({
-        decompOffset: off + 4,
-        opcodeByte: 0x26,
-        currentImm: arm9Dec[off + 4],
-        addBias: 0,
-        label: 'Routine PID #1 (mov r6, #N)',
-      });
+      return { gen: 4, offset: off, extraRolls: view.getUint32(off + 0x60, true) };
     }
-  }
-
-  // Pattern 2: `lsr r3, r5, #16; eor r3, r5; str r3, [sp, #0x14]; add r6, #(N-2)` -> 2b 0c 6b 40 05 93 ?? 36
-  for (let off = 0; off <= arm9Dec.length - 8; off += 2) {
+    // Gen 5 stub: `ldr r0, [sp, #0x1c]` (07 98) + `cmp r0, #1/#2` (01/02 28) + `cmp r0, #8` (08 28) at +0x1e -> extraRolls at +0x50
     if (
-      arm9Dec[off] === 0x2b &&
-      arm9Dec[off + 1] === 0x0c &&
-      arm9Dec[off + 2] === 0x6b &&
-      arm9Dec[off + 3] === 0x40 &&
-      arm9Dec[off + 4] === 0x05 &&
-      arm9Dec[off + 5] === 0x93 &&
-      arm9Dec[off + 7] === 0x36
+      arm9Dec[off] === 0x07 &&
+      arm9Dec[off + 1] === 0x98 &&
+      (arm9Dec[off + 2] === 0x01 || arm9Dec[off + 2] === 0x02) &&
+      arm9Dec[off + 3] === 0x28 &&
+      arm9Dec[off + 0x1e] === 0x08 &&
+      arm9Dec[off + 0x1f] === 0x28
     ) {
-      found.push({
-        decompOffset: off + 6,
-        opcodeByte: 0x36,
-        currentImm: arm9Dec[off + 6],
-        addBias: 2,
-        label: 'Routine PID #2 (add r6, #(N-2))',
-      });
+      return { gen: 5, offset: off, extraRolls: view.getUint32(off + 0x50, true) };
     }
   }
+  return null;
+}
 
-  // Pattern 3: `mov r5, #N; b -10` (only 3 fixed bytes — require Pattern 1 or 2 to avoid vanilla false positives)
-  if (found.length > 0) {
-    for (let off = 0; off <= arm9Dec.length - 4; off += 2) {
-      if (
-        arm9Dec[off + 1] === 0x25 &&
-        arm9Dec[off + 2] === 0xf6 &&
-        arm9Dec[off + 3] === 0xe7
-      ) {
-        found.push({
-          decompOffset: off,
-          opcodeByte: 0x25,
-          currentImm: arm9Dec[off],
-          addBias: 0,
-          label: 'Routine PID #3 (mov r5, #N)',
-        });
-      }
-    }
-  }
-
-  return found;
+function describeExistingNdsRolls(extraRolls: number): string {
+  if (extraRolls === 0xffffffff) return '1/1 garanti';
+  const rolls = extraRolls + 1;
+  const prob = 1 - Math.pow(1 - 1 / 8192, rolls);
+  return `~1/${(1 / prob).toFixed(1)} (${rolls} tirages PID)`;
 }
 
 function assembleGen4Stub(hook: NdsOfficialHook, extraRolls: number): AssembledStub {
@@ -497,7 +462,11 @@ function assembleGen4Stub(hook: NdsOfficialHook, extraRolls: number): AssembledS
   return { bytes, lines };
 }
 
-function assembleGen5Stub(hook: NdsOfficialHook, extraRolls: number): AssembledStub {
+function assembleGen5Stub(
+  hook: NdsOfficialHook,
+  extraRolls: number,
+  unlockShinyLocks = false
+): AssembledStub {
   const base = hook.caveDecompOffset;
   const bytes = new Uint8Array(88);
   const view = new DataView(bytes.buffer);
@@ -523,9 +492,14 @@ function assembleGen5Stub(hook: NdsOfficialHook, extraRolls: number): AssembledS
     });
   };
 
-  emit16(0x00, 0x9807, 'ldr r0, [sp, #0x1c]', 'shinyMode (2 = normal)');
-  emit16(0x02, 0x2802, 'cmp r0, #2');
-  emit16(0x04, 0xd121, 'bne .ret', 'Respecte shiny-lock (0) et forcé (1)');
+  emit16(0x00, 0x9807, 'ldr r0, [sp, #0x1c]', 'shinyMode (0=lock, 1=forcé, 2=normal)');
+  if (unlockShinyLocks) {
+    emit16(0x02, 0x2801, 'cmp r0, #1');
+    emit16(0x04, 0xd021, 'beq .ret', 'Shiny-locks (0) levés ; forcé (1) préservé');
+  } else {
+    emit16(0x02, 0x2802, 'cmp r0, #2');
+    emit16(0x04, 0xd121, 'bne .ret', 'Respecte shiny-lock (0) et forcé (1)');
+  }
   emit16(0x06, 0x0c30, 'lsr r0, r6, #16');
   emit16(0x08, 0x4046, 'eor r6, r0');
   emit16(0x0a, 0x0436, 'lsl r6, r6, #16');
@@ -579,43 +553,53 @@ export function analyzeNdsArm9(header: NdsHeader, arm9Raw: Uint8Array): NdsAnaly
   const arm9Dec = firstPass ? firstPass.data : arm9Raw;
 
   const isShinyOffset = findIsShinyOffset(arm9Dec);
-  const rawSites = findExistingRerollCounters(arm9Dec);
+  const existing = detectAlreadyPatchedNds(arm9Dec);
+  const alreadyPatched = existing !== null;
+  const existingExtraRolls = existing?.extraRolls ?? null;
+  if (existing !== null) {
+    warnings.push(
+      `ROM NDS déjà patchée par ShinyForge (G${existing.gen}, taux actuel : ${describeExistingNdsRolls(existing.extraRolls)}). Utilise ta ROM originale pour changer de taux.`
+    );
+  }
 
-  let rerollSites: NdsRerollSite[] = [];
-  if (rawSites.length > 0) {
-    if (arm9Compressed) {
-      const tracked = new Set(rawSites.map((s) => s.decompOffset));
-      const mapped = blzDecompress(arm9Raw, tracked);
-      for (const s of rawSites) {
-        const compOff = mapped.literalMap.get(s.decompOffset);
-        if (compOff !== undefined && !mapped.referenced.has(s.decompOffset)) {
-          rerollSites.push({
-            ...s,
-            compOffset: compOff,
-            romOffset: header.arm9Offset + compOff,
-          });
-        } else {
-          warnings.push(`Compteur 0x${s.decompOffset.toString(16)} compressé par référence BLZ.`);
-        }
-      }
-    } else {
-      rerollSites = rawSites.map((s) => ({
-        ...s,
-        compOffset: s.decompOffset,
-        romOffset: header.arm9Offset + s.decompOffset,
-      }));
-    }
+  // Run declarative NDS ROM-hack plugins (Boundless Black 2, Drayano threshold restore, etc.)
+  const pluginHit = detectNdsPlugin({ header, arm9Raw, arm9Dec, arm9Compressed });
+  if (pluginHit && pluginHit.plugin.id === 'nds-boundless-bw2') {
+    const det = pluginHit.detection as PluginDetection<BoundlessBw2Data>;
+    if (det.warnings) warnings.push(...det.warnings);
     return {
       header,
       arm9Compressed,
       arm9DecompSize: arm9Dec.length,
       mode: 'inplace-counters',
       isShinyOffset,
+      restoreIsShinyOffset: null,
       officialHook: null,
-      rerollSites,
-      readyToPatch: rerollSites.length > 0 && warnings.length === 0,
+      rerollSites: det.data.sites,
+      alreadyPatched,
+      existingExtraRolls,
+      pluginMatch: {
+        pluginId: det.pluginId,
+        pluginName: det.pluginName,
+        summary: det.summary,
+      },
+      boundlessDetection: det,
+      readyToPatch: !alreadyPatched && det.data.sites.length > 0 && warnings.length === 0,
       warnings,
     };
+  }
+
+  let restoreIsShinyOffset: number | null = null;
+  let pluginMatch: { pluginId: string; pluginName: string; summary: string } | null = null;
+  if (pluginHit && pluginHit.plugin.id === 'nds-drayano') {
+    const det = pluginHit.detection as PluginDetection<DrayanoModData>;
+    restoreIsShinyOffset = det.data.isShinyOffset;
+    pluginMatch = {
+      pluginId: det.pluginId,
+      pluginName: det.pluginName,
+      summary: det.summary,
+    };
+    if (det.warnings) warnings.push(...det.warnings);
   }
 
   // Official Gen 4 (DPPl/HGSS) or Gen 5 (BW1/BW2) detection by ASM signature
@@ -629,38 +613,58 @@ export function analyzeNdsArm9(header: NdsHeader, arm9Raw: Uint8Array): NdsAnaly
       arm9Compressed,
       arm9DecompSize: arm9Dec.length,
       mode: officialHook.gen === 4 ? 'gen4-official' : 'gen5-official',
-      isShinyOffset,
+      isShinyOffset: isShinyOffset ?? restoreIsShinyOffset,
+      restoreIsShinyOffset,
       officialHook,
       rerollSites: [],
-      readyToPatch: true,
+      alreadyPatched,
+      existingExtraRolls,
+      pluginMatch,
+      readyToPatch: !alreadyPatched,
       warnings,
     };
   }
 
-  warnings.push(
-    `Routine PID non reconnue sur ${header.gameName ?? header.gameCode} (ARM9 ${arm9Compressed ? 'BLZ' : 'non compressé'}).`
-  );
+  if (!alreadyPatched) {
+    warnings.push(
+      `Routine PID non reconnue sur ${header.gameName ?? header.gameCode} (ARM9 ${arm9Compressed ? 'BLZ' : 'non compressé'}).`
+    );
+  }
   return {
     header,
     arm9Compressed,
     arm9DecompSize: arm9Dec.length,
     mode: 'unsupported',
     isShinyOffset,
+    restoreIsShinyOffset,
     officialHook: null,
     rerollSites: [],
+    alreadyPatched,
+    existingExtraRolls,
+    pluginMatch,
     readyToPatch: false,
     warnings,
   };
+}
+
+export interface NdsPatchOptions {
+  unlockShinyLocks?: boolean;
 }
 
 export function patchNdsArm9(
   headerBytes: Uint8Array,
   arm9Raw: Uint8Array,
   analysis: NdsAnalysis,
-  targetDenominator: number
+  targetDenominator: number,
+  options: NdsPatchOptions = {}
 ): NdsPatchResult {
-  if (analysis.mode === 'inplace-counters') {
-    return patchNdsArm9InPlace(arm9Raw, analysis, targetDenominator);
+  if (analysis.mode === 'inplace-counters' && analysis.boundlessDetection && ndsBoundlessBw2Plugin.patch) {
+    const arm9Dec = analysis.arm9Compressed ? blzDecompress(arm9Raw).data : arm9Raw;
+    return ndsBoundlessBw2Plugin.patch(
+      { header: analysis.header, arm9Raw, arm9Dec, arm9Compressed: analysis.arm9Compressed },
+      analysis.boundlessDetection,
+      targetDenominator
+    );
   }
   if (!analysis.readyToPatch || !analysis.officialHook) {
     throw new Error('ROM NDS non prête pour le patch.');
@@ -671,7 +675,7 @@ export function patchNdsArm9(
   const stub =
     hook.gen === 4
       ? assembleGen4Stub(hook, plan.extraRolls)
-      : assembleGen5Stub(hook, plan.extraRolls);
+      : assembleGen5Stub(hook, plan.extraRolls, Boolean(options.unlockShinyLocks));
 
   const arm9Dec = analysis.arm9Compressed ? blzDecompress(arm9Raw).data : new Uint8Array(arm9Raw);
   const patchedDec = new Uint8Array(arm9Dec);
@@ -683,8 +687,14 @@ export function patchNdsArm9(
   patchedDec.set(blBytes, hook.hookDecompOffset);
   patchedDec.set(stub.bytes, hook.caveDecompOffset);
 
+  const restoreOff = analysis.restoreIsShinyOffset;
+  const restoreBefore = restoreOff !== null ? arm9Dec.slice(restoreOff, restoreOff + 1) : null;
+  if (restoreOff !== null) {
+    patchedDec[restoreOff] = 0x08; // Restore legal vanilla `cmp r0, #8`
+  }
+
   if (!analysis.arm9Compressed) {
-    // Uncompressed ARM9 (e.g. Platine): patch directly in-place inside arm9.bin
+    // Uncompressed ARM9 (e.g. Platine / Renegade Platinum): patch directly in-place inside arm9.bin
     const hunks: PatchHunk[] = [
       {
         offset: analysis.header.arm9Offset + hook.caveDecompOffset,
@@ -699,6 +709,14 @@ export function patchNdsArm9(
         after: blBytes,
       },
     ];
+    if (restoreOff !== null && restoreBefore !== null) {
+      hunks.push({
+        offset: analysis.header.arm9Offset + restoreOff,
+        label: 'Restauration seuil isShiny légal (cmp r0, #8)',
+        before: restoreBefore,
+        after: new Uint8Array([0x08]),
+      });
+    }
     return { hunks, stub, plan };
   }
 
@@ -765,72 +783,4 @@ export function patchNdsArm9(
   ];
 
   return { hunks, stub, plan };
-}
-
-export function patchNdsArm9InPlace(
-  arm9Raw: Uint8Array,
-  analysis: NdsAnalysis,
-  targetDenominator: number
-): NdsPatchResult {
-  if (!analysis.readyToPatch || analysis.rerollSites.length === 0) {
-    throw new Error('ROM NDS non prête pour le patch.');
-  }
-
-  // In-place 8-bit immediate reroll counters support up to 255 extra rolls (~1/32)
-  const plan = computeRerollPlan(targetDenominator, 8192);
-  if (plan.extraRolls > 255) {
-    throw new Error(
-      'Les compteurs 8-bit en place sur cette ROM NDS supportent au maximum 255 relances (taux max ~1/32).'
-    );
-  }
-
-  const patchedArm9 = new Uint8Array(arm9Raw);
-  const hunks: PatchHunk[] = [];
-  const lines: AsmLine[] = [];
-
-  for (const site of analysis.rerollSites) {
-    const newImm = Math.max(0, plan.extraRolls - site.addBias);
-    const before = new Uint8Array([arm9Raw[site.compOffset]]);
-    const after = new Uint8Array([newImm]);
-    patchedArm9[site.compOffset] = newImm;
-
-    hunks.push({
-      offset: site.romOffset,
-      label: `${site.label} (arm9 décomp. 0x${site.decompOffset.toString(16).toUpperCase()})`,
-      before,
-      after,
-    });
-
-    const mnem =
-      site.opcodeByte === 0x36
-        ? `add r6, #${newImm}`
-        : site.opcodeByte === 0x26
-          ? `mov r6, #${newImm}`
-          : `mov r5, #${newImm}`;
-    lines.push({
-      offset: site.romOffset,
-      hex: `${newImm.toString(16).padStart(2, '0')} ${site.opcodeByte.toString(16).padStart(2, '0')}`,
-      mnemonic: mnem,
-      comment: `${plan.extraRolls} relances (${plan.totalRolls} tirages PID, isShiny < 8 intact)`,
-    });
-  }
-
-  // Round-trip verification: decompress patched arm9.bin and confirm exact diff count
-  if (analysis.arm9Compressed) {
-    const origDec = blzDecompress(arm9Raw).data;
-    const newDec = blzDecompress(patchedArm9).data;
-    let diffCount = 0;
-    for (let i = 0; i < origDec.length; i++) {
-      if (origDec[i] !== newDec[i]) diffCount++;
-    }
-    if (diffCount !== analysis.rerollSites.length) {
-      throw new Error(`Échec vérification BLZ round-trip (${diffCount} octets modifiés).`);
-    }
-  }
-
-  return {
-    hunks,
-    stub: { bytes: new Uint8Array(0), lines },
-    plan,
-  };
 }

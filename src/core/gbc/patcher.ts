@@ -11,6 +11,7 @@ import {
   romOffsetToGbAddr,
 } from '../asm/sm83.ts';
 import type { AssembledStub } from '../asm/thumb.ts';
+import { readAscii } from '../bytes.ts';
 import { encodeIpsPatch, type PatchHunk } from '../ips.ts';
 
 // Nintendo Game Boy logo prefix at 0x0104..0x010B
@@ -58,16 +59,6 @@ export interface GbcPatchResult {
   actualDenominator: number;
   percent: number;
   threshold16: number;
-}
-
-function readAscii(bytes: Uint8Array, start: number, len: number): string {
-  let out = '';
-  for (let i = start; i < start + len && i < bytes.length; i++) {
-    const c = bytes[i];
-    if (c === 0) break;
-    if (c >= 0x20 && c <= 0x7e) out += String.fromCharCode(c);
-  }
-  return out.trim();
 }
 
 function identifyGen2Game(title: string): string | null {
@@ -269,13 +260,31 @@ export function analyzeGbcRom(bytes: Uint8Array): GbcAnalysis {
   };
 }
 
+export interface GbcPatchOptions {
+  wild?: boolean;
+  staticGift?: boolean;
+  egg?: boolean;
+}
+
 export function patchGbcRom(
   sourceBytes: Uint8Array,
   analysis: GbcAnalysis,
-  targetDenominator: number
+  targetDenominator: number,
+  options: GbcPatchOptions = {}
 ): GbcPatchResult {
   if (!analysis.readyToPatch || analysis.randomCpuAddr === null || analysis.sites.length === 0) {
     throw new Error('ROM GBC non prête pour le patch.');
+  }
+
+  const allowWild = options.wild ?? true;
+  const allowStatic = options.staticGift ?? true;
+  const allowEgg = options.egg ?? true;
+  const selectedSites = analysis.sites.filter((site) => {
+    if (site.kind === 'egg_dv') return allowEgg;
+    return site.randomCpuAddr === analysis.randomCpuAddr ? allowStatic : allowWild;
+  });
+  if (selectedSites.length === 0) {
+    throw new Error('Active au moins une source de rencontre GBC (sauvages, starters/dons ou œufs).');
   }
 
   const rate = computeGbcShinyThreshold(targetDenominator);
@@ -286,7 +295,7 @@ export function patchGbcRom(
   const bankStubWritten = new Set<string>();
   let primaryStub: AssembledStub | null = null;
 
-  for (const site of analysis.sites) {
+  for (const site of selectedSites) {
     const stubCpuAddr = romOffsetToGbAddr(site.freeSpaceOffset);
     const stubKey = `${site.bank}:${site.kind}:${site.randomCpuAddr}`;
 

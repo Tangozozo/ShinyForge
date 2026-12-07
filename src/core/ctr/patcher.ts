@@ -3,6 +3,7 @@
 // or a standalone code.bin, and exports a lightweight code.ips for Azahar / Citra / Luma3DS.
 
 import type { AsmLine, AssembledStub } from '../asm/thumb.ts';
+import { fmtWordLE, readAscii, u32le } from '../bytes.ts';
 import { encodeIpsPatch, type PatchHunk } from '../ips.ts';
 import { computeRerollPlan, type RerollPlan } from '../math.ts';
 import { blzDecompress } from '../nds/blz.ts';
@@ -44,9 +45,16 @@ export interface CtrAnalysis {
   info: CtrContainerInfo;
   codeDecompSize: number;
   isRareColorOffset: number | null;
+  noRareBranchOffset: number | null; // Optional `beq <NO_RARE>` inside CoreData::Setup
   sites: CtrRerollSite[];
   readyToPatch: boolean;
   warnings: string[];
+}
+
+export interface CtrPatchOptions {
+  unlockShinyLocks?: boolean;
+  encounters?: boolean;
+  egg?: boolean;
 }
 
 export interface CtrPatchResult {
@@ -55,16 +63,6 @@ export interface CtrPatchResult {
   stub: AssembledStub;
   plan: RerollPlan;
   encodedRolls: number;
-}
-
-function readAscii(bytes: Uint8Array, start: number, len: number): string {
-  let out = '';
-  for (let i = start; i < start + len && i < bytes.length; i++) {
-    const c = bytes[i];
-    if (c === 0) break;
-    if (c >= 0x20 && c <= 0x7e) out += String.fromCharCode(c);
-  }
-  return out.trim();
 }
 
 export const MAX_3DS_CODE_BYTES = 32 * 1024 * 1024;
@@ -94,73 +92,72 @@ function parseExefsCodeEntry(
   throw new Error('Section ExeFS .code introuvable dans ce fichier .3ds.');
 }
 
-// Parse NCSD (0x200) -> Partition 0 NCCH + ExHeader + ExeFS header from a contiguous header buffer
+// Parse NCSD (0x200) -> Partition 0 NCCH + ExHeader + ExeFS header via a shared slice helper
 export function parse3dsHeader(headBytes: Uint8Array, totalFileSize: number): CtrContainerInfo {
-  if (headBytes.length < 0x200) {
-    throw new Error('Fichier .3ds trop court.');
-  }
-  const view = new DataView(headBytes.buffer, headBytes.byteOffset, headBytes.byteLength);
-  const ncsdMagic = readAscii(headBytes, 0x100, 4);
-  if (ncsdMagic !== 'NCSD') {
+  const slice = (start: number, end: number) => {
+    if (end > headBytes.length) {
+      throw new Error(`Section .3ds (0x${start.toString(16)}) hors de la tranche d'en-tête.`);
+    }
+    return headBytes.subarray(start, end);
+  };
+  return parse3dsContainerSync(slice, totalFileSize);
+}
+
+function parse3dsContainerSync(
+  getSlice: (start: number, end: number) => Uint8Array,
+  totalFileSize: number
+): CtrContainerInfo {
+  if (totalFileSize < 0x200) throw new Error('Fichier .3ds trop court.');
+  const ncsd = getSlice(0, 0x200);
+  if (readAscii(ncsd, 0x100, 4) !== 'NCSD') {
     throw new Error('Signature NCSD introuvable (fichier .3ds invalide).');
   }
-
-  const part0Off = view.getUint32(0x120, true) * 0x200;
-  if (part0Off + 0x400 > headBytes.length) {
-    throw new Error(`Partition 0 NCCH hors de la tranche d'en-tête (0x${part0Off.toString(16)}).`);
+  const part0Off = new DataView(ncsd.buffer, ncsd.byteOffset, ncsd.byteLength).getUint32(0x120, true) * 0x200;
+  if (part0Off + 0x400 > totalFileSize) {
+    throw new Error(`Partition 0 NCCH hors limites (0x${part0Off.toString(16)}).`);
   }
-  const ncchMagic = readAscii(headBytes, part0Off + 0x100, 4);
-  if (ncchMagic !== 'NCCH') {
+  const ncchAndExHdr = getSlice(part0Off, part0Off + 0x400);
+  const { info, exefsAbsOff } = parseNcchAndExHeader(ncchAndExHdr, part0Off, totalFileSize);
+  if (info.encrypted) return info;
+  if (exefsAbsOff + 0x200 > totalFileSize) {
+    throw new Error(`En-tête ExeFS hors limites (0x${exefsAbsOff.toString(16)}).`);
+  }
+  const exefsHdr = getSlice(exefsAbsOff, exefsAbsOff + 0x200);
+  const { codeOffsetInFile, codeSizeInFile } = parseExefsCodeEntry(exefsHdr, exefsAbsOff, totalFileSize);
+  return { ...info, codeOffsetInFile, codeSizeInFile };
+}
+
+function parseNcchAndExHeader(
+  ncchAndExHdr: Uint8Array,
+  part0Off: number,
+  totalFileSize: number
+): { info: CtrContainerInfo; exefsAbsOff: number } {
+  if (readAscii(ncchAndExHdr, 0x100, 4) !== 'NCCH') {
     throw new Error('Signature NCCH Partition 0 introuvable.');
   }
-
-  const tidLo = view.getUint32(part0Off + 0x108, true);
-  const tidHi = view.getUint32(part0Off + 0x10c, true);
-  const titleId =
-    tidHi.toString(16).padStart(8, '0') + tidLo.toString(16).padStart(8, '0');
-  const productCode = readAscii(headBytes, part0Off + 0x150, 16);
-  const flags7 = headBytes[part0Off + 0x18f];
-  const noCrypto = (flags7 & 0x04) !== 0;
-  const exefsAbsOff = part0Off + view.getUint32(part0Off + 0x1a0, true) * 0x200;
+  const nv = new DataView(ncchAndExHdr.buffer, ncchAndExHdr.byteOffset, ncchAndExHdr.byteLength);
+  const tidLo = nv.getUint32(0x108, true);
+  const tidHi = nv.getUint32(0x10c, true);
+  const titleId = tidHi.toString(16).padStart(8, '0') + tidLo.toString(16).padStart(8, '0');
+  const productCode = readAscii(ncchAndExHdr, 0x150, 16);
+  const noCrypto = (ncchAndExHdr[0x18f] & 0x04) !== 0;
+  const exefsAbsOff = part0Off + nv.getUint32(0x1a0, true) * 0x200;
   const meta = CTR_TITLES[titleId] ?? null;
 
-  if (!noCrypto) {
-    return {
+  return {
+    exefsAbsOff,
+    info: {
       sourceKind: '3ds',
       titleId,
       productCode,
       gameName: meta?.name ?? null,
       gen: meta?.gen ?? null,
-      encrypted: true,
-      codeCompressed: false,
+      encrypted: !noCrypto,
+      codeCompressed: noCrypto && (ncchAndExHdr[0x20d] & 0x01) !== 0,
       codeOffsetInFile: 0,
       codeSizeInFile: 0,
       fileSize: totalFileSize,
-    };
-  }
-
-  const exHdrOff = part0Off + 0x200;
-  const codeCompressed = (headBytes[exHdrOff + 0x0d] & 0x01) !== 0;
-
-  if (exefsAbsOff + 0x200 > headBytes.length) {
-    throw new Error(`En-tête ExeFS (0x${exefsAbsOff.toString(16)}) hors de la tranche lue.`);
-  }
-  const { codeOffsetInFile, codeSizeInFile } = parseExefsCodeEntry(
-    headBytes.subarray(exefsAbsOff, exefsAbsOff + 0x200),
-    exefsAbsOff,
-    totalFileSize
-  );
-  return {
-    sourceKind: '3ds',
-    titleId,
-    productCode,
-    gameName: meta?.name ?? null,
-    gen: meta?.gen ?? null,
-    encrypted: false,
-    codeCompressed,
-    codeOffsetInFile,
-    codeSizeInFile,
-    fileSize: totalFileSize,
+    },
   };
 }
 
@@ -179,51 +176,14 @@ export async function parse3dsHeaderFromSlices(
     throw new Error(`Partition 0 NCCH hors limites (0x${part0Off.toString(16)}).`);
   }
   const ncchAndExHdr = await readSlice(part0Off, part0Off + 0x400);
-  if (readAscii(ncchAndExHdr, 0x100, 4) !== 'NCCH') {
-    throw new Error('Signature NCCH Partition 0 introuvable.');
-  }
-  const nv = new DataView(ncchAndExHdr.buffer, ncchAndExHdr.byteOffset, ncchAndExHdr.byteLength);
-  const tidLo = nv.getUint32(0x108, true);
-  const tidHi = nv.getUint32(0x10c, true);
-  const titleId = tidHi.toString(16).padStart(8, '0') + tidLo.toString(16).padStart(8, '0');
-  const productCode = readAscii(ncchAndExHdr, 0x150, 16);
-  const noCrypto = (ncchAndExHdr[0x18f] & 0x04) !== 0;
-  const exefsAbsOff = part0Off + nv.getUint32(0x1a0, true) * 0x200;
-  const meta = CTR_TITLES[titleId] ?? null;
-
-  if (!noCrypto) {
-    return {
-      sourceKind: '3ds',
-      titleId,
-      productCode,
-      gameName: meta?.name ?? null,
-      gen: meta?.gen ?? null,
-      encrypted: true,
-      codeCompressed: false,
-      codeOffsetInFile: 0,
-      codeSizeInFile: 0,
-      fileSize: totalFileSize,
-    };
-  }
-
-  const codeCompressed = (ncchAndExHdr[0x20d] & 0x01) !== 0;
+  const { info, exefsAbsOff } = parseNcchAndExHeader(ncchAndExHdr, part0Off, totalFileSize);
+  if (info.encrypted) return info;
   if (exefsAbsOff + 0x200 > totalFileSize) {
     throw new Error(`En-tête ExeFS hors limites (0x${exefsAbsOff.toString(16)}).`);
   }
   const exefsHdr = await readSlice(exefsAbsOff, exefsAbsOff + 0x200);
   const { codeOffsetInFile, codeSizeInFile } = parseExefsCodeEntry(exefsHdr, exefsAbsOff, totalFileSize);
-  return {
-    sourceKind: '3ds',
-    titleId,
-    productCode,
-    gameName: meta?.name ?? null,
-    gen: meta?.gen ?? null,
-    encrypted: false,
-    codeCompressed,
-    codeOffsetInFile,
-    codeSizeInFile,
-    fileSize: totalFileSize,
-  };
+  return { ...info, codeOffsetInFile, codeSizeInFile };
 }
 
 // Encode an integer as nearest ARM rotated 12-bit immediate (imm8 ROR 2*rot)
@@ -347,6 +307,7 @@ export function analyze3dsCode(info: CtrContainerInfo, codeDec: Uint8Array): Ctr
       info,
       codeDecompSize: 0,
       isRareColorOffset: null,
+      noRareBranchOffset: null,
       sites: [],
       readyToPatch: false,
       warnings,
@@ -360,6 +321,7 @@ export function analyze3dsCode(info: CtrContainerInfo, codeDec: Uint8Array): Ctr
       info,
       codeDecompSize: codeDec.length,
       isRareColorOffset: null,
+      noRareBranchOffset: null,
       sites: [],
       readyToPatch: false,
       warnings,
@@ -432,6 +394,21 @@ export function analyze3dsCode(info: CtrContainerInfo, codeDec: Uint8Array): Ctr
     }
   }
 
+  // Locate optional `cmp rX, #2; beq <forward>` (RareType::NO_RARE) before CoreData::Setup's IsRareColor call
+  let noRareBranchOffset: number | null = null;
+  const coreSite = sites.find((s) => s.kind === 'core-setup');
+  if (coreSite) {
+    const start = Math.max(0, coreSite.isRareCallerOffset - 0xc0);
+    for (let p = coreSite.isRareCallerOffset - 8; p >= start; p -= 4) {
+      const wCmp = view.getUint32(p, true);
+      const wBeq = view.getUint32(p + 4, true);
+      if (((wCmp & 0xfff0ffff) >>> 0) === 0xe3500002 && ((wBeq & 0xff800000) >>> 0) === 0x0a000000) {
+        noRareBranchOffset = p + 4;
+        break;
+      }
+    }
+  }
+
   if (sites.length === 0) {
     warnings.push('Boucle de relances PID (rareTryCount) introuvable autour de IsRareColor.');
   }
@@ -440,26 +417,18 @@ export function analyze3dsCode(info: CtrContainerInfo, codeDec: Uint8Array): Ctr
     info,
     codeDecompSize: codeDec.length,
     isRareColorOffset,
+    noRareBranchOffset,
     sites,
     readyToPatch: sites.length > 0 && warnings.length === 0,
     warnings,
   };
 }
 
-function u32le(w: number): Uint8Array {
-  const b = new Uint8Array(4);
-  new DataView(b.buffer).setUint32(0, w >>> 0, true);
-  return b;
-}
-
-function fmtArmWord(w: number): string {
-  return Array.from(u32le(w), (x) => x.toString(16).padStart(2, '0')).join(' ');
-}
-
 export function patch3dsCode(
   codeDec: Uint8Array,
   analysis: CtrAnalysis,
-  targetDenominator: number
+  targetDenominator: number,
+  options: CtrPatchOptions = {}
 ): CtrPatchResult {
   if (!analysis.readyToPatch || analysis.sites.length === 0) {
     throw new Error('Exécutable 3DS code.bin non prêt pour le patch.');
@@ -473,7 +442,16 @@ export function patch3dsCode(
   const lines: AsmLine[] = [];
   const NOP = 0xe320f000;
 
-  for (const site of analysis.sites) {
+  const allowEncounters = options.encounters ?? true;
+  const allowEgg = options.egg ?? true;
+  const selectedSites = analysis.sites.filter((site) =>
+    site.kind === 'core-setup' ? allowEncounters : allowEgg
+  );
+  if (selectedSites.length === 0) {
+    throw new Error('Active au moins une source 3DS (rencontres/fixes ou œufs).');
+  }
+
+  for (const site of selectedSites) {
     if (site.kind === 'core-setup') {
       if (isGuaranteed) {
         // mov rA, #1; nop (loop counter stays 0, 1 > 0 until IsRareColor returns 1)
@@ -488,8 +466,8 @@ export function patch3dsCode(
           after,
         });
         lines.push(
-          { offset: site.patchOffset, hex: fmtArmWord(w0), mnemonic: `mov r${site.regCount}, #1`, comment: 'Relance PID jusqu’à IsRareColor (< 16)' },
-          { offset: site.patchOffset + 4, hex: fmtArmWord(NOP), mnemonic: 'nop', comment: `Neutralise add r${site.regLoop}, #1` }
+          { offset: site.patchOffset, hex: fmtWordLE(w0), mnemonic: `mov r${site.regCount}, #1`, comment: 'Relance PID jusqu’à IsRareColor (< 16)' },
+          { offset: site.patchOffset + 4, hex: fmtWordLE(NOP), mnemonic: 'nop', comment: `Neutralise add r${site.regLoop}, #1` }
         );
       } else {
         // mov rA, #R (replaces ldrb rA, [rB, #imm])
@@ -503,7 +481,7 @@ export function patch3dsCode(
         });
         lines.push({
           offset: site.patchOffset,
-          hex: fmtArmWord(w0),
+          hex: fmtWordLE(w0),
           mnemonic: `mov r${site.regCount}, #${enc.value}`,
           comment: `${enc.value} tirages légaux (IsRareColor < 16 intact)`,
         });
@@ -520,7 +498,7 @@ export function patch3dsCode(
         });
         lines.push({
           offset: site.patchOffset,
-          hex: fmtArmWord(NOP),
+          hex: fmtWordLE(NOP),
           mnemonic: 'nop',
           comment: `Neutralise add r${site.regLoop}, #1 (œufs 1/1 légal)`,
         });
@@ -535,12 +513,28 @@ export function patch3dsCode(
         });
         lines.push({
           offset: site.patchOffset + 4,
-          hex: fmtArmWord(w1),
+          hex: fmtWordLE(w1),
           mnemonic: `cmp r${site.regLoop}, #${enc.value}`,
           comment: `${enc.value} tirages œufs (IsRareColor < 16 intact)`,
         });
       }
     }
+  }
+
+  if (options.unlockShinyLocks && analysis.noRareBranchOffset !== null) {
+    const off = analysis.noRareBranchOffset;
+    hunks.push({
+      offset: off,
+      label: 'CoreData::Setup : levée shiny-lock (NO_RARE → nop)',
+      before: codeDec.slice(off, off + 4),
+      after: u32le(NOP),
+    });
+    lines.push({
+      offset: off,
+      hex: fmtWordLE(NOP),
+      mnemonic: 'nop',
+      comment: 'Ignore RareType::NO_RARE (shiny-locks levés · hors légalité PKHeX)',
+    });
   }
 
   return {

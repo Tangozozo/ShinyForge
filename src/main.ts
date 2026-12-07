@@ -1,6 +1,7 @@
 import './style.css';
 import { computeGbcShinyThreshold } from './core/asm/sm83.ts';
 import type { AssembledStub } from './core/asm/thumb.ts';
+import { encodeBpsPatch } from './core/bps.ts';
 import {
   analyze3dsCode,
   autoDecompress3dsCode,
@@ -12,16 +13,35 @@ import {
   type CtrAnalysis,
   type CtrContainerInfo,
 } from './core/ctr/patcher.ts';
+import {
+  buildCtrDiagnostic,
+  buildGbaDiagnostic,
+  buildGbcDiagnostic,
+  buildNdsDiagnostic,
+  buildNxDiagnostic,
+  computeSha256Hex,
+  formatDiagnosticMarkdown,
+  type DiagnosticReport,
+} from './core/diagnostic.ts';
 import { analyzeGbaRom, patchGbaRom, type GbaAnalysis } from './core/gba/patcher.ts';
 import { analyzeGbcRom, patchGbcRom, type GbcAnalysis } from './core/gbc/patcher.ts';
 import type { PatchHunk } from './core/ips.ts';
 import { computeRerollPlan } from './core/math.ts';
+import { loadNdsOverlayTableFromSlices } from './core/nds/overlays.ts';
 import {
   analyzeNdsArm9,
   parseNdsHeader,
   patchNdsArm9,
   type NdsAnalysis,
 } from './core/nds/patcher.ts';
+import { isNsoBuffer, MAX_NSO_FILE_BYTES } from './core/nx/nso.ts';
+import { analyzeSwitchNso, patchSwitchNso, type NxAnalysis } from './core/nx/patcher.ts';
+import type {
+  WorkerOp,
+  WorkerPayload,
+  WorkerResponse,
+  WorkerResultMap,
+} from './workers/patch.worker.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -34,12 +54,23 @@ const fileInput = $<HTMLInputElement>('file-input');
 const btnTheme = $<HTMLButtonElement>('btn-theme');
 const romMeta = $<HTMLDListElement>('rom-meta');
 const romWarnings = $<HTMLDivElement>('rom-warnings');
+const romDiagnostic = $<HTMLDivElement>('rom-diagnostic');
+const diagList = $<HTMLUListElement>('diag-list');
+const btnCopyDiag = $<HTMLButtonElement>('btn-copy-diag');
 
 const actualRateEl = $<HTMLElement>('actual-rate');
 const rollCountEl = $<HTMLElement>('roll-count');
 const actualPctEl = $<HTMLElement>('actual-pct');
 const denomInput = $<HTMLInputElement>('denom-input');
 const rateNote = $<HTMLParagraphElement>('rate-note');
+const sourceToggles = $<HTMLDivElement>('source-toggles');
+const srcWildLabel = $<HTMLSpanElement>('src-wild-label');
+const srcStaticWrap = $<HTMLLabelElement>('src-static-wrap');
+const chkSrcWild = $<HTMLInputElement>('chk-src-wild');
+const chkSrcStatic = $<HTMLInputElement>('chk-src-static');
+const chkSrcEgg = $<HTMLInputElement>('chk-src-egg');
+const unlockLocksWrap = $<HTMLLabelElement>('unlock-locks-wrap');
+const chkUnlockLocks = $<HTMLInputElement>('chk-unlock-locks');
 const readyBanner = $<HTMLParagraphElement>('ready-banner');
 const btnExportRom = $<HTMLButtonElement>('btn-export-rom');
 const btnExportIps = $<HTMLButtonElement>('btn-export-ips');
@@ -56,16 +87,20 @@ const tabBtnAsm = $<HTMLButtonElement>('tab-btn-asm');
 const tabAsm = $<HTMLDivElement>('tab-asm');
 const tabDiff = $<HTMLDivElement>('tab-diff');
 const tabGuide = $<HTMLDivElement>('tab-guide');
+const tabGuideNx = $<HTMLDivElement>('tab-guide-nx');
 const guideLumaPath = $<HTMLElement>('guide-luma-path');
+const guideNxPath = $<HTMLElement>('guide-nx-path');
 const asmBody = $<HTMLTableSectionElement>('asm-body');
 const diffBody = $<HTMLDivElement>('diff-body');
 
-type RomKind = 'gba' | 'gbc' | 'nds' | 'ctr';
+type RomKind = 'gba' | 'gbc' | 'nds' | 'ctr' | 'nx';
 
 interface ActivePatch {
   kind: RomKind;
   patchedBytes?: Uint8Array;
   ipsPatch: Uint8Array | null;
+  supportsBps?: boolean;
+  pchtxt?: string | null;
   hunks: PatchHunk[];
   stub: AssembledStub;
   targetDenominator: number;
@@ -74,24 +109,81 @@ interface ActivePatch {
 let loadedName = '';
 let loadedKind: RomKind = 'gba';
 let loadedFile: File | null = null;
-let loadedBytes: Uint8Array | null = null; // GBC/GBA full buffer or NDS arm9.bin only
+let loadedBytes: Uint8Array | null = null; // GBC/GBA full buffer, NDS arm9.bin, 3DS code.bin, or Switch NSO
 let loadedNdsHeader: Uint8Array | null = null;
 let gbaAnalysis: GbaAnalysis | null = null;
 let gbcAnalysis: GbcAnalysis | null = null;
 let ndsAnalysis: NdsAnalysis | null = null;
 let ctrAnalysis: CtrAnalysis | null = null;
+let nxAnalysis: NxAnalysis | null = null;
+let currentDiagnostic: DiagnosticReport | null = null;
 let currentPatch: ActivePatch | null = null;
-let activeTab: 'asm' | 'diff' | 'guide' = 'asm';
+let activeTab: 'asm' | 'diff' | 'guide' | 'guide-nx' = 'asm';
+
+// Lazy-initialized Web Worker with end-to-end typing, 20 s safety timeout, and zero-copy transfers
+let patchWorker: Worker | null = null;
+let workerSeq = 0;
+let patchRenderSeq = 0;
+
+function resetWorker() {
+  patchWorker?.terminate();
+  patchWorker = null;
+}
+
+function runInWorker<K extends WorkerOp>(
+  req: Extract<WorkerPayload, { op: K }>,
+  transfer: Transferable[] = []
+): Promise<WorkerResultMap[K]> {
+  return new Promise((resolve, reject) => {
+    try {
+      if (!patchWorker) {
+        patchWorker = new Worker(new URL('./workers/patch.worker.ts', import.meta.url), {
+          type: 'module',
+        });
+      }
+      const id = ++workerSeq;
+      const timer = setTimeout(() => {
+        cleanup();
+        resetWorker();
+        reject(new Error('Délai dépassé dans le Web Worker (20 s).'));
+      }, 20_000);
+      const onMessage = (e: MessageEvent<WorkerResponse>) => {
+        if (e.data.id !== id) return;
+        cleanup();
+        if (e.data.ok) resolve(e.data.result as WorkerResultMap[K]);
+        else reject(new Error(e.data.error));
+      };
+      const onError = (err: ErrorEvent) => {
+        cleanup();
+        resetWorker();
+        reject(new Error(err.message || 'Erreur Web Worker'));
+      };
+      const cleanup = () => {
+        clearTimeout(timer);
+        patchWorker?.removeEventListener('message', onMessage);
+        patchWorker?.removeEventListener('error', onError);
+      };
+      patchWorker.addEventListener('message', onMessage);
+      patchWorker.addEventListener('error', onError);
+      patchWorker.postMessage({ ...req, id }, transfer);
+    } catch (err) {
+      resetWorker();
+      reject(err);
+    }
+  });
+}
 
 function syncSheetPanels() {
-  if (activeTab === 'guide') {
+  if (activeTab === 'guide' || activeTab === 'guide-nx') {
     inspectorEmpty.classList.add('hidden');
     tabAsm.classList.add('hidden');
     tabDiff.classList.add('hidden');
-    tabGuide.classList.remove('hidden');
+    tabGuide.classList.toggle('hidden', activeTab !== 'guide');
+    tabGuideNx.classList.toggle('hidden', activeTab !== 'guide-nx');
     return;
   }
   tabGuide.classList.add('hidden');
+  tabGuideNx.classList.add('hidden');
   if (!currentPatch) {
     inspectorEmpty.classList.remove('hidden');
     tabAsm.classList.add('hidden');
@@ -185,8 +277,32 @@ function renderWarnings(warnings: string[]) {
   romWarnings.classList.remove('hidden');
 }
 
+function renderDiagnostic(report: DiagnosticReport | null) {
+  currentDiagnostic = report;
+  if (!report) {
+    diagList.replaceChildren();
+    romDiagnostic.classList.add('hidden');
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  for (const check of report.checks) {
+    const li = document.createElement('li');
+    li.className = 'diag-item';
+    const left = document.createElement('span');
+    left.className = check.ok ? 'diag-ok' : 'diag-fail';
+    left.textContent = `${check.ok ? '✓' : '✗'} ${check.name}`;
+    const right = document.createElement('span');
+    right.textContent = check.detail;
+    li.append(left, right);
+    frag.appendChild(li);
+  }
+  diagList.replaceChildren(frag);
+  btnCopyDiag.textContent = 'Copier le rapport anonyme';
+  romDiagnostic.classList.remove('hidden');
+}
+
 function updateRatePreview() {
-  const maxDenom = loadedKind === 'ctr' ? 4096 : 8192;
+  const maxDenom = loadedKind === 'ctr' || loadedKind === 'nx' ? 4096 : 8192;
   denomInput.max = String(maxDenom);
   const raw = Number(denomInput.value);
   const clamped = Number.isFinite(raw) ? Math.max(1, Math.min(maxDenom, Math.round(raw))) : 100;
@@ -216,13 +332,16 @@ function updateRatePreview() {
   const notes: string[] = [];
   if (clamped === 1) {
     notes.push(
-      loadedKind === 'ctr'
-        ? 'Mode 1/1 : prudence sur les Pokémon shiny-locked en G6/G7 (risque de boucle infinie si la rencontre verrouille le PID).'
+      loadedKind === 'ctr' || loadedKind === 'nx'
+        ? 'Mode 1/1 : prudence sur les Pokémon shiny-locked en G6–G9 (risque de boucle infinie si la rencontre verrouille le PID).'
         : 'Mode 1/1 : peut induire un léger temps de calcul (~0,2 s sur GBA) lors des rencontres.'
     );
   }
   if (loadedKind === 'ctr' && ctrAnalysis) {
     notes.push('3DS : assure-toi que le code.bin correspond à la version installée du jeu (v1.0 vs mise à jour v1.1–v1.5).');
+  }
+  if (loadedKind === 'nx' && nxAnalysis) {
+    notes.push('Switch 1 : assure-toi que le fichier exefs/main correspond exactement à la mise à jour installée (Build ID).');
   }
   rateNote.textContent = notes.join(' ');
   rateNote.classList.toggle('hidden', notes.length === 0);
@@ -235,6 +354,22 @@ function updateRatePreview() {
   });
   document.getElementById('btn-custom-preset')?.classList.toggle('is-active', !matchedPreset);
 
+  const showSources =
+    (loadedKind === 'gbc' && Boolean(gbcAnalysis?.readyToPatch)) ||
+    (loadedKind === 'ctr' && Boolean(ctrAnalysis?.readyToPatch));
+  sourceToggles.classList.toggle('hidden', !showSources);
+  if (showSources) {
+    srcWildLabel.textContent = loadedKind === 'gbc' ? 'Sauvages' : 'Rencontres & Fixes';
+    srcStaticWrap.classList.toggle('hidden', loadedKind !== 'gbc');
+  }
+
+  const supportsUnlockLocks =
+    (loadedKind === 'nds' && ndsAnalysis?.mode === 'gen5-official') ||
+    (loadedKind === 'ctr' && ctrAnalysis?.noRareBranchOffset !== null && ctrAnalysis?.noRareBranchOffset !== undefined);
+  unlockLocksWrap.classList.toggle('hidden', !supportsUnlockLocks);
+  const unlockShinyLocks = supportsUnlockLocks && chkUnlockLocks.checked;
+
+  const seq = ++patchRenderSeq;
   currentPatch = null;
   try {
     if (loadedBytes && loadedKind === 'gba' && gbaAnalysis?.readyToPatch) {
@@ -243,12 +378,17 @@ function updateRatePreview() {
         kind: 'gba',
         patchedBytes: res.patched,
         ipsPatch: res.ipsPatch,
+        supportsBps: res.ipsPatch === null, // Computed lazily on click to avoid 64 MB CRC-32 per preview
         hunks: res.hunks,
         stub: res.stub,
         targetDenominator: clamped,
       };
     } else if (loadedBytes && loadedKind === 'gbc' && gbcAnalysis?.readyToPatch) {
-      const res = patchGbcRom(loadedBytes, gbcAnalysis, clamped);
+      const res = patchGbcRom(loadedBytes, gbcAnalysis, clamped, {
+        wild: chkSrcWild.checked,
+        staticGift: chkSrcStatic.checked,
+        egg: chkSrcEgg.checked,
+      });
       currentPatch = {
         kind: 'gbc',
         patchedBytes: res.patched,
@@ -257,8 +397,44 @@ function updateRatePreview() {
         stub: res.stub,
         targetDenominator: clamped,
       };
+      romWarnings.classList.add('hidden');
     } else if (loadedBytes && loadedNdsHeader && loadedKind === 'nds' && ndsAnalysis?.readyToPatch) {
-      const res = patchNdsArm9(loadedNdsHeader, loadedBytes, ndsAnalysis, clamped);
+      if (ndsAnalysis.arm9Compressed && ndsAnalysis.mode !== 'inplace-counters') {
+        // Offload heavy BLZ recompression to Web Worker so SoulSilver/BW never freeze the UI
+        btnExportRom.disabled = true;
+        btnExportRom.textContent = 'Recompression BLZ en cours…';
+        const hdrSnap = loadedNdsHeader;
+        const arm9Snap = loadedBytes;
+        const anSnap = ndsAnalysis;
+        void runInWorker({
+          op: 'patch-nds',
+          headerBytes: hdrSnap,
+          arm9Raw: arm9Snap,
+          analysis: anSnap,
+          denom: clamped,
+          options: { unlockShinyLocks },
+        })
+          .catch(() => patchNdsArm9(hdrSnap, arm9Snap, anSnap, clamped, { unlockShinyLocks }))
+          .then((res) => {
+            if (seq !== patchRenderSeq) return;
+            currentPatch = {
+              kind: 'nds',
+              ipsPatch: null,
+              hunks: res.hunks,
+              stub: res.stub,
+              targetDenominator: clamped,
+            };
+            romWarnings.classList.add('hidden');
+            applyReadyPatchUi(currentPatch);
+          })
+          .catch((err) => {
+            if (seq !== patchRenderSeq) return;
+            romWarnings.textContent = err instanceof Error ? err.message : String(err);
+            romWarnings.classList.remove('hidden');
+          });
+        return;
+      }
+      const res = patchNdsArm9(loadedNdsHeader, loadedBytes, ndsAnalysis, clamped, { unlockShinyLocks });
       currentPatch = {
         kind: 'nds',
         ipsPatch: null, // NDS ROMs exceed the 16 MB IPS offset limit
@@ -268,10 +444,25 @@ function updateRatePreview() {
       };
       romWarnings.classList.add('hidden');
     } else if (loadedBytes && loadedKind === 'ctr' && ctrAnalysis?.readyToPatch) {
-      const res = patch3dsCode(loadedBytes, ctrAnalysis, clamped);
+      const res = patch3dsCode(loadedBytes, ctrAnalysis, clamped, {
+        unlockShinyLocks,
+        encounters: chkSrcWild.checked,
+        egg: chkSrcEgg.checked,
+      });
       currentPatch = {
         kind: 'ctr',
         ipsPatch: res.ipsPatch,
+        hunks: res.hunks,
+        stub: res.stub,
+        targetDenominator: clamped,
+      };
+      romWarnings.classList.add('hidden');
+    } else if (loadedKind === 'nx' && nxAnalysis?.readyToPatch) {
+      const res = patchSwitchNso(nxAnalysis, clamped);
+      currentPatch = {
+        kind: 'nx',
+        ipsPatch: res.ips32Patch,
+        pchtxt: res.pchtxt,
         hunks: res.hunks,
         stub: res.stub,
         targetDenominator: clamped,
@@ -283,29 +474,51 @@ function updateRatePreview() {
     romWarnings.classList.remove('hidden');
   }
 
-  if (currentPatch) {
-    renderPatchViews(currentPatch);
+  applyReadyPatchUi(currentPatch);
+}
+
+function applyReadyPatchUi(patch: ActivePatch | null) {
+  if (patch) {
+    renderPatchViews(patch);
     readyBanner.classList.remove('hidden');
-    if (currentPatch.kind === 'ctr') {
+    if (patch.kind === 'nx') {
+      const bid = nxAnalysis?.header.buildId ?? 'BUILD_ID';
+      btnExportRom.textContent = `Télécharger ${bid.slice(0, 16)}….ips (IPS32 · Switch)`;
+      btnExportRom.disabled = false;
+      btnExportIps.textContent = 'Exporter en .pchtxt (IPSwitch / Ryujinx / Eden)';
+      btnExportIps.disabled = !patch.pchtxt;
+      installGuideBody.textContent = `Atmosphère : copier dans /atmosphere/exefs_patches/ShinyForge/${bid}.ips. Ryujinx / Eden : clic droit → Dossier des mods → ShinyForge/exefs/${bid}.ips (ou .pchtxt). Voir l'onglet Guide Switch.`;
+    } else if (patch.kind === 'ctr') {
       const tid = ctrAnalysis?.info.titleId ? ctrAnalysis.info.titleId.toUpperCase() : 'TITLE_ID';
       btnExportRom.textContent = 'Télécharger code.ips (Azahar / Citra / Luma3DS)';
       btnExportRom.disabled = false;
+      btnExportIps.textContent = 'Exporter uniquement le patch (.ips)';
       btnExportIps.disabled = true;
       installGuideBody.textContent = `Azahar / Citra : clic droit sur le jeu → Ouvrir le dossier des mods → placer code.ips dans load/mods/${tid}/code.ips. Sur 3DS (Luma3DS) : copier dans /luma/titles/${tid}/code.ips avec "Enable game patching" activé.`;
-    } else if (currentPatch.kind === 'nds') {
+    } else if (patch.kind === 'nds') {
       btnExportRom.textContent = 'Télécharger la ROM patchée (.nds)';
       btnExportRom.disabled = false;
+      btnExportIps.textContent = 'Exporter uniquement le patch (.ips)';
       btnExportIps.disabled = true;
       installGuideBody.textContent =
         'melonDS / DeSmuME / Delta / TWiLight Menu++ : ouvrir directement la ROM .nds téléchargée (compatible avec ta sauvegarde .sav existante).';
     } else {
-      btnExportRom.textContent = `Télécharger la ROM patchée (.${currentPatch.kind})`;
+      btnExportRom.textContent = `Télécharger la ROM patchée (.${patch.kind})`;
       btnExportRom.disabled = false;
-      btnExportIps.disabled = currentPatch.ipsPatch === null;
+      if (patch.ipsPatch) {
+        btnExportIps.textContent = 'Exporter uniquement le patch (.ips)';
+        btnExportIps.disabled = false;
+      } else if (patch.supportsBps) {
+        btnExportIps.textContent = 'Exporter uniquement le patch (.bps · >16 Mo)';
+        btnExportIps.disabled = false;
+      } else {
+        btnExportIps.textContent = 'Exporter uniquement le patch (.ips)';
+        btnExportIps.disabled = true;
+      }
       installGuideBody.textContent =
-        currentPatch.kind === 'gbc'
+        patch.kind === 'gbc'
           ? 'SameBoy / mGBA / BGB / Delta : ouvrir la ROM .gbc patchée, ou appliquer le .ips sur ta ROM originale avec Flips / Lunar IPS.'
-          : 'mGBA / VBA-M / Delta / flashcart : ouvrir la ROM .gba patchée, ou appliquer le .ips sur ta ROM originale avec Flips / Lunar IPS.';
+          : 'mGBA / VBA-M / Delta / flashcart : ouvrir la ROM .gba patchée, ou appliquer le .ips / .bps sur ta ROM originale avec Flips.';
     }
     installGuide.classList.remove('hidden');
   } else {
@@ -318,7 +531,11 @@ function updateRatePreview() {
 }
 
 function renderPatchViews(patch: ActivePatch) {
-  ipsSize.textContent = patch.ipsPatch ? `${patch.ipsPatch.length} o` : 'N/A (>16 Mo)';
+  ipsSize.textContent = patch.ipsPatch
+    ? `${patch.ipsPatch.length} o`
+    : patch.supportsBps
+      ? 'BPS (>16 Mo)'
+      : 'N/A (>16 Mo)';
   tabBtnAsm.textContent =
     patch.kind === 'gbc'
       ? 'Routine SM83 (GBC)'
@@ -326,7 +543,9 @@ function renderPatchViews(patch: ActivePatch) {
         ? 'Patch ARM9 Thumb (NDS)'
         : patch.kind === 'ctr'
           ? 'Patch ARM11 (3DS code.ips)'
-          : 'Routine Thumb ARMv4T (GBA)';
+          : patch.kind === 'nx'
+            ? 'Patch ARM64 (Switch IPS32)'
+            : 'Routine Thumb ARMv4T (GBA)';
   syncSheetPanels();
 
   const asmFrag = document.createDocumentFragment();
@@ -381,11 +600,58 @@ async function handleFile(file: File) {
   gbcAnalysis = null;
   ndsAnalysis = null;
   ctrAnalysis = null;
+  nxAnalysis = null;
   romWarnings.classList.add('hidden');
   romWarnings.textContent = '';
+  renderDiagnostic(null);
 
   try {
-    if (/\.(3ds|bin)$/i.test(file.name)) {
+    // Peek first 4 bytes to detect Switch NSO0 (`exefs/main` without extension or `.nso`)
+    const magicPeek = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    const looksLikeNso =
+      (magicPeek.length === 4 &&
+        magicPeek[0] === 0x4e &&
+        magicPeek[1] === 0x53 &&
+        magicPeek[2] === 0x4f &&
+        magicPeek[3] === 0x30) ||
+      /\.nso$/i.test(file.name) ||
+      /^main$/i.test(file.name);
+
+    if (looksLikeNso) {
+      loadedKind = 'nx';
+      if (file.size > MAX_NSO_FILE_BYTES) {
+        throw new Error(`Fichier NSO Switch trop volumineux (${fmtSize(file.size)} > 96 Mo).`);
+      }
+      const nsoBytes = new Uint8Array(await file.arrayBuffer());
+      if (!isNsoBuffer(nsoBytes)) {
+        throw new Error('Fichier NSO Switch invalide (en-tête NSO0 introuvable).');
+      }
+      // Compute SHA-256 only if needed later; transfer buffer zero-copy to Worker (-50% peak RAM)
+      const diagHashPromise = computeSha256Hex(nsoBytes.subarray(0, Math.min(nsoBytes.length, 0x4000)));
+      try {
+        nxAnalysis = await runInWorker({ op: 'analyze-nx', nsoBytes }, [nsoBytes.buffer]);
+      } catch {
+        // Re-read only on fallback since transferred buffer is detached
+        const fallbackBytes = new Uint8Array(await file.arrayBuffer());
+        nxAnalysis = analyzeSwitchNso(fallbackBytes);
+      }
+      loadedBytes = null;
+      const { header, isRareColorOffset, sites, textSize, warnings } = nxAnalysis;
+      guideNxPath.textContent = `/atmosphere/exefs_patches/ShinyForge/${header.buildId}.ips`;
+      renderMetaRows([
+        { label: 'Console', value: 'G8–G9 · Nintendo Switch 1' },
+        { label: 'Binaire', value: `NSO0 .text (${fmtSize(textSize)} · ${header.textCompressed ? 'LZ4' : 'brut'})` },
+        { label: 'Build ID', value: header.buildId, isCode: true },
+        { label: 'Patch IPS32', value: `${header.buildId}.ips`, isCode: true },
+      ]);
+      addrRandom.textContent = isRareColorOffset !== null ? `IsRare ${fmtHexAddr(isRareColorOffset)}` : '—';
+      addrHook.textContent = sites.length > 0 ? `${sites.length} boucle(s)` : 'Non trouvé';
+      addrFree.textContent = 'En place (IPS32)';
+      renderWarnings(warnings);
+      if (!nxAnalysis.readyToPatch) {
+        renderDiagnostic(buildNxDiagnostic(nxAnalysis, await diagHashPromise));
+      }
+    } else if (/\.(3ds|bin)$/i.test(file.name)) {
       loadedKind = 'ctr';
       let info: CtrContainerInfo;
       let codeDec: Uint8Array;
@@ -438,6 +704,9 @@ async function handleFile(file: File) {
       addrHook.textContent = sites.length > 0 ? `${sites.length} boucle(s)` : 'Non trouvé';
       addrFree.textContent = 'En place (code.ips)';
       renderWarnings(warnings);
+      if (!ctrAnalysis.readyToPatch) {
+        renderDiagnostic(buildCtrDiagnostic(ctrAnalysis, await computeSha256Hex(codeDec)));
+      }
     } else if (/\.nds$/i.test(file.name)) {
       loadedKind = 'nds';
       const hdrBuf = new Uint8Array(await file.slice(0, 0x200).arrayBuffer());
@@ -450,15 +719,28 @@ async function handleFile(file: File) {
       );
       loadedNdsHeader = hdrBuf;
       loadedBytes = arm9Buf;
-      ndsAnalysis = analyzeNdsArm9(header, arm9Buf);
+      try {
+        ndsAnalysis = await runInWorker({ op: 'analyze-nds', header, arm9Raw: arm9Buf });
+      } catch {
+        ndsAnalysis = analyzeNdsArm9(header, arm9Buf);
+      }
+      const overlayTable = await loadNdsOverlayTableFromSlices(
+        hdrBuf,
+        file.size,
+        async (start, end) => new Uint8Array(await file.slice(start, end).arrayBuffer())
+      );
+      const overlayCount = overlayTable?.entries.length ?? 0;
 
-      const { arm9Compressed, isShinyOffset, officialHook, rerollSites, warnings } = ndsAnalysis;
-      renderMetaRows([
+      const { arm9Compressed, isShinyOffset, officialHook, rerollSites, pluginMatch, warnings } = ndsAnalysis;
+      const metaRows = [
         { label: 'Console', value: `G${header.gen ?? '4/5'} · Nintendo DS` },
         { label: 'Jeu détecté', value: header.gameName ?? header.title },
         { label: 'ARM9', value: `${arm9Compressed ? 'BLZ compressé' : 'Non compressé'} (${fmtSize(header.arm9Size)})` },
         { label: 'Taille ROM', value: fmtSize(header.sizeBytes) },
-      ]);
+      ];
+      if (pluginMatch) metaRows.push({ label: 'Plugin', value: pluginMatch.pluginName });
+      if (overlayCount > 0) metaRows.push({ label: 'Overlays Y9', value: `${overlayCount} indexé(s)` });
+      renderMetaRows(metaRows);
       addrRandom.textContent = officialHook
         ? fmtHexAddr(officialHook.rngAddr, 8)
         : isShinyOffset !== null
@@ -474,6 +756,9 @@ async function handleFile(file: File) {
         : 'En place (BLZ)';
 
       renderWarnings(warnings);
+      if (!ndsAnalysis.readyToPatch) {
+        renderDiagnostic(buildNdsDiagnostic(ndsAnalysis, overlayCount, await computeSha256Hex(arm9Buf)));
+      }
     } else {
       if (file.size > MAX_GB_GBA_BYTES) {
         throw new Error(`Fichier trop volumineux pour une ROM GBC/GBA (${fmtSize(file.size)} > 32 Mo).`);
@@ -499,19 +784,27 @@ async function handleFile(file: File) {
         addrHook.textContent = sites.length > 0 ? fmtHexAddr(sites[0].offset) : 'Non trouvé';
         addrFree.textContent = sites.length > 0 ? fmtHexAddr(sites[0].freeSpaceOffset) : 'Non trouvé';
         renderWarnings(warnings);
+        if (!gbcAnalysis.readyToPatch) {
+          renderDiagnostic(buildGbcDiagnostic(gbcAnalysis, await computeSha256Hex(bytes)));
+        }
       } else {
         gbaAnalysis = analyzeGbaRom(bytes);
-        const { header, randomOffset, hookOffset, freeSpaceOffset, warnings } = gbaAnalysis;
-        renderMetaRows([
+        const { header, randomOffset, hookOffset, freeSpaceOffset, pluginMatch, warnings } = gbaAnalysis;
+        const metaRows = [
           { label: 'Console', value: 'G3 · Game Boy Advance' },
           { label: 'Jeu détecté', value: header.gameName ?? header.title },
           { label: 'Game Code', value: `${header.gameCode} · ${header.region} (v1.${header.version})` },
           { label: 'Taille', value: fmtSize(header.sizeBytes) },
-        ]);
+        ];
+        if (pluginMatch) metaRows.push({ label: 'Plugin', value: pluginMatch.pluginName });
+        renderMetaRows(metaRows);
         addrRandom.textContent = fmtHexAddr(randomOffset);
         addrHook.textContent = fmtHexAddr(hookOffset);
         addrFree.textContent = fmtHexAddr(freeSpaceOffset);
         renderWarnings(warnings);
+        if (!gbaAnalysis.readyToPatch) {
+          renderDiagnostic(buildGbaDiagnostic(gbaAnalysis, await computeSha256Hex(bytes)));
+        }
       }
     }
   } catch (err) {
@@ -540,6 +833,17 @@ applyTheme(localStorage.getItem('shinyforge-theme') === 'dark');
 
 btnTheme.addEventListener('click', () => {
   applyTheme(document.documentElement.dataset.theme !== 'dark');
+});
+
+btnCopyDiag.addEventListener('click', async () => {
+  if (!currentDiagnostic) return;
+  const md = formatDiagnosticMarkdown(currentDiagnostic);
+  try {
+    await navigator.clipboard.writeText(md);
+    btnCopyDiag.textContent = 'Rapport copié ✓';
+  } catch {
+    btnCopyDiag.textContent = 'Copie bloquée par le navigateur';
+  }
 });
 
 dropzone.addEventListener('click', () => fileInput.click());
@@ -585,17 +889,44 @@ denomInput.addEventListener('input', () => {
   denomTimer = setTimeout(updateRatePreview, 180);
 });
 
-document.querySelectorAll<HTMLButtonElement>('.tab').forEach((tab) => {
-  tab.addEventListener('click', () => {
-    const next = tab.dataset.tab;
-    activeTab = next === 'diff' ? 'diff' : next === 'guide' ? 'guide' : 'asm';
-    document.querySelectorAll<HTMLButtonElement>('.tab').forEach((t) => {
-      const isAct = t === tab;
-      t.classList.toggle('is-active', isAct);
-      t.setAttribute('aria-selected', String(isAct));
-    });
-    if (currentPatch && activeTab !== 'guide') renderPatchViews(currentPatch);
-    else syncSheetPanels();
+chkUnlockLocks.addEventListener('change', () => updateRatePreview());
+chkSrcWild.addEventListener('change', () => updateRatePreview());
+chkSrcStatic.addEventListener('change', () => updateRatePreview());
+chkSrcEgg.addEventListener('change', () => updateRatePreview());
+
+const tabButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.tab'));
+const activateTab = (tab: HTMLButtonElement) => {
+  const next = tab.dataset.tab;
+  activeTab =
+    next === 'diff'
+      ? 'diff'
+      : next === 'guide'
+        ? 'guide'
+        : next === 'guide-nx'
+          ? 'guide-nx'
+          : 'asm';
+  tabButtons.forEach((t) => {
+    const isAct = t === tab;
+    t.classList.toggle('is-active', isAct);
+    t.setAttribute('aria-selected', String(isAct));
+  });
+  if (currentPatch && activeTab !== 'guide' && activeTab !== 'guide-nx') renderPatchViews(currentPatch);
+  else syncSheetPanels();
+};
+
+tabButtons.forEach((tab, idx) => {
+  tab.addEventListener('click', () => activateTab(tab));
+  tab.addEventListener('keydown', (e) => {
+    let targetIdx = -1;
+    if (e.key === 'ArrowRight') targetIdx = (idx + 1) % tabButtons.length;
+    else if (e.key === 'ArrowLeft') targetIdx = (idx - 1 + tabButtons.length) % tabButtons.length;
+    else if (e.key === 'Home') targetIdx = 0;
+    else if (e.key === 'End') targetIdx = tabButtons.length - 1;
+    if (targetIdx >= 0) {
+      e.preventDefault();
+      tabButtons[targetIdx].focus();
+      activateTab(tabButtons[targetIdx]);
+    }
   });
 });
 
@@ -604,7 +935,12 @@ btnExportRom.addEventListener('click', () => {
   const base = loadedName.replace(/\.(gba|gbc|gb|nds)$/i, '');
   const tag = Math.round(currentPatch.targetDenominator);
   const outName = `${base} [Shiny 1-${tag} Legal].${currentPatch.kind}`;
-  if (currentPatch.kind === 'ctr' && currentPatch.ipsPatch) {
+  if (currentPatch.kind === 'nx' && currentPatch.ipsPatch && nxAnalysis) {
+    triggerDownloadBlob(
+      new Blob([currentPatch.ipsPatch.buffer as ArrayBuffer], { type: 'application/octet-stream' }),
+      `${nxAnalysis.header.buildId}.ips`
+    );
+  } else if (currentPatch.kind === 'ctr' && currentPatch.ipsPatch) {
     triggerDownloadBlob(
       new Blob([currentPatch.ipsPatch.buffer as ArrayBuffer], { type: 'application/octet-stream' }),
       'code.ips'
@@ -620,13 +956,28 @@ btnExportRom.addEventListener('click', () => {
 });
 
 btnExportIps.addEventListener('click', () => {
-  if (!currentPatch?.ipsPatch) return;
+  if (!currentPatch) return;
+  if (currentPatch.kind === 'nx' && currentPatch.pchtxt && nxAnalysis) {
+    triggerDownloadBlob(
+      new Blob([currentPatch.pchtxt], { type: 'text/plain;charset=utf-8' }),
+      `${nxAnalysis.header.buildId}.pchtxt`
+    );
+    return;
+  }
   const base = loadedName.replace(/\.(gba|gbc|gb|nds)$/i, '');
   const tag = Math.round(currentPatch.targetDenominator);
-  triggerDownloadBlob(
-    new Blob([currentPatch.ipsPatch.buffer as ArrayBuffer], { type: 'application/octet-stream' }),
-    `${base}_shiny_1-${tag}.ips`
-  );
+  if (currentPatch.ipsPatch) {
+    triggerDownloadBlob(
+      new Blob([currentPatch.ipsPatch.buffer as ArrayBuffer], { type: 'application/octet-stream' }),
+      `${base}_shiny_1-${tag}.ips`
+    );
+  } else if (currentPatch.supportsBps && loadedBytes && currentPatch.patchedBytes) {
+    const bps = encodeBpsPatch(loadedBytes, currentPatch.patchedBytes, currentPatch.hunks);
+    triggerDownloadBlob(
+      new Blob([bps.buffer as ArrayBuffer], { type: 'application/octet-stream' }),
+      `${base}_shiny_1-${tag}.bps`
+    );
+  }
 });
 
 const savedDenom = Number(localStorage.getItem('shinyforge-denom'));

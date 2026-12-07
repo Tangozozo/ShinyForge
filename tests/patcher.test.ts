@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { computeCrc32, encodeBpsPatch } from '../src/core/bps.ts';
 import {
   analyze3dsCode,
   autoDecompress3dsCode,
@@ -9,6 +10,12 @@ import {
   patch3dsCode,
   type CtrContainerInfo,
 } from '../src/core/ctr/patcher.ts';
+import {
+  buildGbaDiagnostic,
+  buildNdsDiagnostic,
+  computeSha256Hex,
+  formatDiagnosticMarkdown,
+} from '../src/core/diagnostic.ts';
 import { encodeIpsPatch } from '../src/core/ips.ts';
 import { analyzeGbaRom, parseGbaHeader, patchGbaRom } from '../src/core/gba/patcher.ts';
 import {
@@ -25,7 +32,20 @@ import {
   computeNdsCrc16,
   findCompStaticEndOffset,
 } from '../src/core/nds/blz.ts';
+import {
+  buildPatchedOverlayHunks,
+  loadNdsOverlayTableFromSlices,
+  readOverlayDecompressed,
+} from '../src/core/nds/overlays.ts';
 import { analyzeNdsArm9, parseNdsHeader, patchNdsArm9 } from '../src/core/nds/patcher.ts';
+import { lz4CompressBlockSimple, lz4DecompressBlock } from '../src/core/nx/lz4.ts';
+import { NSO_HEADER_SIZE, parseNsoHeader } from '../src/core/nx/nso.ts';
+import {
+  analyzeSwitchNso,
+  encodeAArch64CmpImm12,
+  patchSwitchNso,
+} from '../src/core/nx/patcher.ts';
+import { findAllPatterns, findPattern, parseHexPattern } from '../src/core/plugins/matcher.ts';
 
 function createFixtureGbaRom(): Uint8Array {
   const rom = new Uint8Array(256 * 1024);
@@ -559,4 +579,517 @@ test('Phase 6: 3DS auto-decompresses BLZ code.bin and detects G7 fallback IsRare
   assert.equal(analysis.isRareColorOffset, isRareOff);
   assert.equal(analysis.sites.length, 1);
   assert.equal(analysis.sites[0].kind, 'core-setup');
+});
+
+test('Phase 7: wildcard signature matcher handles ?? masks, alignment, and rejects invalid hex', () => {
+  const buf = new Uint8Array([0x00, 0xaa, 0x12, 0xbb, 0xaa, 0x99, 0xbb]);
+  const pat = parseHexPattern('aa ?? bb');
+  assert.equal(findPattern(buf, pat), 1);
+  assert.deepEqual(findAllPatterns(buf, pat), [1, 4]);
+  assert.equal(findPattern(buf, pat, { step: 2 }), 4);
+  assert.throws(() => parseHexPattern('aa zz bb'), /invalide/);
+});
+
+test('Phase 7: GBA CFRU 32 MB plugin patches cleanly without IPS >16 MB crash & detects idempotence', () => {
+  // Build a 17 MB FireRed-expanded CFRU fixture (free space > 16 MB)
+  const rom = new Uint8Array(17 * 1024 * 1024);
+  rom.fill(0xff);
+  rom.fill(0x00, 0, 0x1010000);
+  rom.set([0x24, 0xff, 0xae, 0x51, 0x69, 0x9a, 0xa2, 0x21], 0x04);
+  for (const [off, s] of [[0xa0, 'PKMN UNBOUND'], [0xac, 'BPRE'], [0xb0, '01']] as const) {
+    for (let i = 0; i < s.length; i++) rom[off + i] = s.charCodeAt(i);
+  }
+  const view = new DataView(rom.buffer);
+  const randOff = 0x002e00;
+  view.setUint16(randOff + 0x00, 0x4a06, true);
+  view.setUint16(randOff + 0x02, 0x6811, true);
+  view.setUint32(randOff + 0x14, 0x03005000, true);
+  view.setUint32(randOff + 0x18, 0x41c64e6d, true);
+  view.setUint32(randOff + 0x1c, 0x00006073, true);
+  // CFRU GCC OTID variant
+  rom.set(
+    [0x90, 0x7a, 0xd1, 0x7a, 0x09, 0x02, 0x08, 0x43, 0x11, 0x7b, 0x09, 0x04, 0x08, 0x43, 0x51, 0x7b, 0x09, 0x06, 0x08, 0x43, 0x06, 0x90],
+    0x018400
+  );
+
+  const analysis = analyzeGbaRom(rom);
+  assert.equal(analysis.readyToPatch, true);
+  assert.equal(analysis.pluginMatch?.pluginId, 'gba-cfru');
+  assert.equal(analysis.alreadyPatched, false);
+
+  const res = patchGbaRom(rom, analysis, 100);
+  assert.equal(res.ipsPatch, null); // > 16 MB gracefully skips IPS
+  assert.equal(res.hunks.length, 2);
+
+  // Re-analyzing the patched ROM must detect idempotence and block double-patching
+  const recheck = analyzeGbaRom(res.patched);
+  assert.equal(recheck.alreadyPatched, true);
+  assert.equal(recheck.readyToPatch, false);
+});
+
+test('Phase 7: GBA pokeemerald-decomp GCC plugin detects wildcard OTID pattern and produces valid IPS', () => {
+  const rom = createFixtureGbaRom();
+  // Overwrite vanilla agbcc OTID with modern GCC register-allocated variant (r3 base, r0/r2 temps)
+  rom.fill(0x00, 0x018400, 0x018420);
+  rom.set(
+    [0x98, 0x7a, 0xda, 0x7a, 0x12, 0x02, 0x10, 0x43, 0x1a, 0x7b, 0x12, 0x04, 0x10, 0x43, 0x5a, 0x7b, 0x12, 0x06, 0x10, 0x43, 0x06, 0x90],
+    0x018400
+  );
+
+  const analysis = analyzeGbaRom(rom);
+  assert.equal(analysis.readyToPatch, true);
+  assert.equal(analysis.pluginMatch?.pluginId, 'gba-pokeemerald');
+  const res = patchGbaRom(rom, analysis, 100);
+  assert.ok(res.ipsPatch !== null);
+  assert.deepEqual(applyIps(rom, res.ipsPatch), res.patched);
+});
+
+test('Phase 7: NDS plugins migrate Boundless B2 & restore Drayano modified isShiny (< 128 -> < 8)', () => {
+  // 1. Boundless Black 2 via plugin registry
+  const b2Arm9 = new Uint8Array(0x4000);
+  b2Arm9.set([0x02, 0x2b, 0x14, 0xd1, 0x0f, 0x26, 0x21, 0x00, 0x28, 0x00], 0x1000);
+  b2Arm9.set([0x2b, 0x0c, 0x6b, 0x40, 0x05, 0x93, 0x0d, 0x36], 0x1100);
+  b2Arm9.set([0x0f, 0x25, 0xf6, 0xe7], 0x1200);
+  const b2Hdr = new Uint8Array(0x200);
+  const b2v = new DataView(b2Hdr.buffer);
+  for (const [off, s] of [[0x00, 'BOUNDLESS B2'], [0x0c, 'IMWE'], [0x10, '01']] as const) {
+    for (let i = 0; i < s.length; i++) b2Hdr[off + i] = s.charCodeAt(i);
+  }
+  b2v.setUint32(0x20, 0x4000, true);
+  b2v.setUint32(0x28, 0x02004000, true);
+  b2v.setUint32(0x2c, b2Arm9.length, true);
+  const b2Analysis = analyzeNdsArm9(parseNdsHeader(b2Hdr, 128 * 1024 * 1024), b2Arm9);
+  assert.equal(b2Analysis.readyToPatch, true);
+  assert.equal(b2Analysis.mode, 'inplace-counters');
+  assert.equal(b2Analysis.pluginMatch?.pluginId, 'nds-boundless-bw2');
+  const b2Patch = patchNdsArm9(b2Hdr, b2Arm9, b2Analysis, 100);
+  assert.equal(b2Patch.hunks.length, 3);
+  assert.equal(b2Patch.hunks[0].after[0], 81); // mov r6, #81
+  assert.equal(b2Patch.hunks[1].after[0], 79); // add r6, #(81 - 2)
+
+  // 2. Drayano Renegade Platinum with modified isShiny (`cmp r0, #0x80` = 1/512 non-legal)
+  const drArm9 = new Uint8Array(0x8000);
+  drArm9.set([0x21, 0x06, 0xc0, 0xde, 0xde, 0xc0, 0x06, 0x21], 0xbbc);
+  const sdkStr =
+    '[SDK+NINTENDO:DWC2.2.30008.080630.1906_DWC_2_2_PLUS8]\0[SDK+NINTENDO:BACKUP]\0[SDK+UBIQUITOUS:CPS]\0[SDK+UBIQUITOUS:SSL]\0[SDK+Abiosso:libVCT]\0';
+  for (let i = 0; i < sdkStr.length; i++) drArm9[0xbc4 + i] = sdkStr.charCodeAt(i);
+  // Modified G4 isShiny with threshold 0x80 instead of 0x08
+  drArm9.set([0x80, 0x28, 0x01, 0xd2, 0x01, 0x20, 0x00, 0xe0, 0x00, 0x20, 0x00, 0x06, 0x00, 0x0e, 0x70, 0x47], 0x4300);
+  drArm9.set([0x08, 0xb5, 0x04, 0x48, 0x00, 0x68], 0x4600);
+  new DataView(drArm9.buffer).setUint32(0x4614, 0x021c0974, true);
+  drArm9.set([0x08, 0xb5, 0x01, 0x21], 0x4700);
+  writeThumbBl(drArm9, 0x4704, 0x4618);
+  drArm9.set([0x00, 0x1d, 0x08, 0xbd], 0x4708);
+  const base = 0x5000;
+  drArm9.set([0x0c, 0x98, 0x00, 0x28, 0x07, 0xd1], base);
+  writeThumbBl(drArm9, base + 6, 0x4200);
+  drArm9.set([0x04, 0x1c], base + 10);
+  writeThumbBl(drArm9, base + 12, 0x4200);
+  drArm9.set([0x00, 0x04, 0x20, 0x43, 0x0d, 0x90, 0x28, 0x1c, 0x00, 0x21, 0x0d, 0xaa], base + 16);
+  writeThumbBl(drArm9, base + 28, 0x5800);
+
+  const drHdr = new Uint8Array(0x200);
+  const drv = new DataView(drHdr.buffer);
+  for (const [off, s] of [[0x00, 'POKEMON PL'], [0x0c, 'CPUE'], [0x10, '01']] as const) {
+    for (let i = 0; i < s.length; i++) drHdr[off + i] = s.charCodeAt(i);
+  }
+  drv.setUint32(0x20, 0x4000, true);
+  drv.setUint32(0x28, 0x02000000, true);
+  drv.setUint32(0x2c, drArm9.length, true);
+
+  const drParsed = parseNdsHeader(drHdr, 64 * 1024 * 1024);
+  const drAnalysis = analyzeNdsArm9(drParsed, drArm9);
+  assert.equal(drAnalysis.readyToPatch, true);
+  assert.equal(drAnalysis.pluginMatch?.pluginId, 'nds-drayano');
+  assert.equal(drAnalysis.restoreIsShinyOffset, 0x4300);
+
+  const drRes = patchNdsArm9(drHdr, drArm9, drAnalysis, 100);
+  const restoreHunk = drRes.hunks.find((h) => h.offset === 0x4000 + 0x4300);
+  assert.ok(restoreHunk);
+  assert.equal(restoreHunk.after[0], 0x08); // Restored legal `< 8`
+
+  // Idempotence: applying the stub to arm9 must block re-patching
+  const patchedArm9 = new Uint8Array(drArm9);
+  for (const h of drRes.hunks) patchedArm9.set(h.after, h.offset - 0x4000);
+  const recheck = analyzeNdsArm9(drParsed, patchedArm9);
+  assert.equal(recheck.alreadyPatched, true);
+  assert.equal(recheck.readyToPatch, false);
+});
+
+test('Phase 7: NDS Y9/FAT streaming overlay parser reads & recompresses BLZ overlays', async () => {
+  // Build a synthetic NDS image with 2 overlays: #0 uncompressed, #1 BLZ-compressed
+  const rom = new Uint8Array(0x10000);
+  const rv = new DataView(rom.buffer);
+  const ov0Data = new Uint8Array(0x400).fill(0x33);
+  const ov1Dec = new Uint8Array(0x800);
+  for (let i = 0; i < ov1Dec.length; i++) ov1Dec[i] = i & 0x0f;
+  const ov1Comp = blzCompress(ov1Dec, 0);
+  const ov1SlotLen = ov1Comp.length + 64; // headroom for recompression
+
+  const fatOff = 0x1000;
+  const y9Off = 0x2000;
+  const ov0Off = 0x3000;
+  const ov1Off = 0x4000;
+
+  rv.setUint32(0x48, fatOff, true);
+  rv.setUint32(0x4c, 16, true); // 2 FAT entries
+  rv.setUint32(0x50, y9Off, true);
+  rv.setUint32(0x54, 64, true); // 2 Y9 entries
+
+  // FAT entries
+  rv.setUint32(fatOff + 0, ov0Off, true);
+  rv.setUint32(fatOff + 4, ov0Off + ov0Data.length, true);
+  rv.setUint32(fatOff + 8, ov1Off, true);
+  rv.setUint32(fatOff + 12, ov1Off + ov1SlotLen, true);
+
+  // Y9 entry 0 (uncompressed)
+  rv.setUint32(y9Off + 0x00, 0, true);
+  rv.setUint32(y9Off + 0x04, 0x02200000, true);
+  rv.setUint32(y9Off + 0x08, ov0Data.length, true);
+  rv.setUint32(y9Off + 0x18, 0, true);
+  rv.setUint32(y9Off + 0x1c, 0, true);
+
+  // Y9 entry 1 (BLZ compressed)
+  rv.setUint32(y9Off + 32 + 0x00, 12, true);
+  rv.setUint32(y9Off + 32 + 0x04, 0x02240000, true);
+  rv.setUint32(y9Off + 32 + 0x08, ov1Dec.length, true);
+  rv.setUint32(y9Off + 32 + 0x18, 1, true);
+  rv.setUint32(y9Off + 32 + 0x1c, 0x01000000 | ov1Comp.length, true);
+
+  rom.set(ov0Data, ov0Off);
+  rom.set(ov1Comp, ov1Off);
+
+  const readSlice = async (s: number, e: number) => rom.slice(s, e);
+  const table = await loadNdsOverlayTableFromSlices(rom.subarray(0, 0x200), rom.length, readSlice);
+  assert.ok(table);
+  assert.equal(table.entries.length, 2);
+  assert.equal(table.entries[0].compressed, false);
+  assert.equal(table.entries[1].overlayId, 12);
+  assert.equal(table.entries[1].compressed, true);
+
+  const ov1Read = await readOverlayDecompressed(table.entries[1], readSlice);
+  assert.deepEqual(ov1Read.dec, ov1Dec);
+
+  const patchedDec = new Uint8Array(ov1Dec);
+  patchedDec[0x10] = 0x77;
+  const hunks = buildPatchedOverlayHunks(table.entries[1], ov1Read.raw, patchedDec, y9Off);
+  assert.equal(hunks.length, 2); // Y9 flags update + recompressed overlay slot
+  assert.equal(hunks[0].offset, y9Off + 32 + 0x1c);
+});
+
+test('Phase 7: anonymous diagnostic report formats scanner checklist and SHA-256 without local paths', async () => {
+  const brokenGba = createFixtureGbaRom();
+  brokenGba.fill(0x00, 0x018400, 0x018420); // break CreateBoxMon
+  const gbaAnalysis = analyzeGbaRom(brokenGba);
+  assert.equal(gbaAnalysis.readyToPatch, false);
+
+  const hash = await computeSha256Hex(brokenGba.subarray(0, 1024));
+  assert.ok(hash && /^[0-9a-f]{64}$/.test(hash));
+
+  const report = buildGbaDiagnostic(gbaAnalysis, hash);
+  const md = formatDiagnosticMarkdown(report);
+  assert.match(md, /Plateforme.*GBA/);
+  assert.match(md, /- \[x\] \*\*PRNG Random\(\)\*\*/);
+  assert.match(md, /- \[ \] \*\*Hook CreateBoxMon\*\*/);
+  assert.match(md, /gba-cfru/);
+  assert.match(md, /Aucune donnée de sauvegarde/);
+
+  const ndsDiag = buildNdsDiagnostic(
+    {
+      header: {
+        title: 'UNKNOWN',
+        gameCode: 'XXXX',
+        makerCode: '00',
+        version: 0,
+        gameName: null,
+        gen: null,
+        region: 'X',
+        arm9Offset: 0x4000,
+        arm9Entry: 0x02000800,
+        arm9RamAddr: 0x02000000,
+        arm9Size: 0x1000,
+        sizeBytes: 0x10000,
+      },
+      arm9Compressed: false,
+      arm9DecompSize: 0x1000,
+      mode: 'unsupported',
+      isShinyOffset: null,
+      restoreIsShinyOffset: null,
+      officialHook: null,
+      rerollSites: [],
+      alreadyPatched: false,
+      existingExtraRolls: null,
+      pluginMatch: null,
+      readyToPatch: false,
+      warnings: ['Routine PID non reconnue'],
+    },
+    12,
+    hash
+  );
+  const ndsMd = formatDiagnosticMarkdown(ndsDiag);
+  assert.match(ndsMd, /12 overlay\(s\) indexé\(s\)/);
+});
+
+// Minimal BPS v1 applier to round-trip verify encodeBpsPatch
+function applyBps(source: Uint8Array, patch: Uint8Array): Uint8Array {
+  assert.equal(new TextDecoder().decode(patch.subarray(0, 4)), 'BPS1');
+  const patchView = new DataView(patch.buffer, patch.byteOffset, patch.byteLength);
+  const storedPatchCrc = patchView.getUint32(patch.length - 4, true);
+  assert.equal(storedPatchCrc, computeCrc32(patch.subarray(0, patch.length - 4)));
+
+  let pos = 4;
+  const readVli = () => {
+    let data = 0;
+    let shift = 1;
+    while (true) {
+      const x = patch[pos++];
+      data += (x & 0x7f) * shift;
+      if (x & 0x80) break;
+      shift *= 128;
+      data += shift;
+    }
+    return data;
+  };
+  const srcSize = readVli();
+  const dstSize = readVli();
+  const metaLen = readVli();
+  pos += metaLen;
+  assert.equal(srcSize, source.length);
+  const out = new Uint8Array(dstSize);
+  let outOff = 0;
+  const bodyEnd = patch.length - 12;
+  while (pos < bodyEnd) {
+    const cmd = readVli();
+    const action = cmd & 3;
+    const len = Math.floor(cmd / 4) + 1;
+    if (action === 0) {
+      out.set(source.subarray(outOff, outOff + len), outOff);
+      outOff += len;
+    } else if (action === 1) {
+      out.set(patch.subarray(pos, pos + len), outOff);
+      pos += len;
+      outOff += len;
+    } else {
+      throw new Error(`Unsupported BPS action ${action} in test`);
+    }
+  }
+  assert.equal(patchView.getUint32(bodyEnd, true), computeCrc32(source));
+  assert.equal(patchView.getUint32(bodyEnd + 4, true), computeCrc32(out));
+  return out;
+}
+
+test('Phase 8: BPS encoder handles >16 MB offsets with valid CRC-32 round-trip', () => {
+  const src = new Uint8Array(17 * 1024 * 1024);
+  src[0x100] = 0x11;
+  src[0x1080000] = 0x22;
+  const dst = new Uint8Array(src);
+  dst.set([0xde, 0xad, 0xbe, 0xef], 0x1080000);
+  const patch = encodeBpsPatch(src, dst, [
+    {
+      offset: 0x1080000,
+      label: 'High offset > 16 MB',
+      before: src.slice(0x1080000, 0x1080004),
+      after: new Uint8Array([0xde, 0xad, 0xbe, 0xef]),
+    },
+  ]);
+  assert.ok(patch.length < 64);
+  assert.deepEqual(applyBps(src, patch).subarray(0x1080000, 0x1080004), new Uint8Array([0xde, 0xad, 0xbe, 0xef]));
+});
+
+function writeAArch64Bl(buf: Uint8Array, fromOff: number, toOff: number) {
+  const imm26 = ((toOff - fromOff) / 4) & 0x03ffffff;
+  new DataView(buf.buffer, buf.byteOffset).setUint32(fromOff, (0x94000000 | imm26) >>> 0, true);
+}
+
+test('Phase 9 Switch 1: LZ4 + NSO0 parser + AArch64 IsRareColor scanner -> IPS32 & .pchtxt', () => {
+  // 1. LZ4 anti-bomb & round-trip
+  assert.throws(() => lz4DecompressBlock(new Uint8Array([0x10, 0xaa]), 200 * 1024 * 1024), /trop volumineux/);
+  const sample = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual(lz4DecompressBlock(lz4CompressBlockSimple(sample), sample.length), sample);
+
+  // 2. Build synthetic NSO0 `.text` with AArch64 IsRareColor (< 16) + 2 reroll loops (normal & reversed cmp)
+  const text = new Uint8Array(0x4000);
+  const tv = new DataView(text.buffer);
+  const isRareOff = 0x400;
+  // IsRareColor(w0=id, w1=pid):
+  // eor w8, w0, w0, lsr #16 (0x4a404008)
+  // eor w9, w1, w1, lsr #16 (0x4a414029)
+  // eor w8, w8, w9          (0x4a090108)
+  // and w8, w8, #0xffff     (0x12003d08)
+  // cmp w8, #0x10           (0x7100411f)
+  // cset w0, lo             (0x1a9f27e0)
+  // ret                     (0xd65f03c0)
+  [0x4a404008, 0x4a414029, 0x4a090108, 0x12003d08, 0x7100411f, 0x1a9f27e0, 0xd65f03c0].forEach(
+    (w, i) => tv.setUint32(isRareOff + i * 4, w, true)
+  );
+
+  // Loop 1: `bl IsRareColor; ... add w20, w20, #1; cmp w20, w21; b.lt -0x20`
+  writeAArch64Bl(text, 0x1000, isRareOff);
+  tv.setUint32(0x1020, 0x11000694, true); // add w20, w20, #1
+  tv.setUint32(0x1024, 0x6b15029f, true); // cmp w20, w21
+  tv.setUint32(0x1028, 0x54ffff0b, true); // b.lt -32
+
+  // Loop 2 (reversed): `bl IsRareColor; ... add w19, w19, #1; cmp w22, w19; b.gt -0x20`
+  writeAArch64Bl(text, 0x2000, isRareOff);
+  tv.setUint32(0x2020, 0x11000673, true); // add w19, w19, #1
+  tv.setUint32(0x2024, 0x6b1302df, true); // cmp w22, w19
+  tv.setUint32(0x2028, 0x54ffff0c, true); // b.gt -32
+
+  // Wrap in LZ4-compressed NSO0 container
+  const compText = lz4CompressBlockSimple(text);
+  const nso = new Uint8Array(NSO_HEADER_SIZE + compText.length);
+  const nv = new DataView(nso.buffer);
+  for (let i = 0; i < 4; i++) nso[i] = 'NSO0'.charCodeAt(i);
+  nv.setUint32(0x0c, 1, true); // textCompressed = true
+  nv.setUint32(0x10, NSO_HEADER_SIZE, true);
+  nv.setUint32(0x14, 0, true);
+  nv.setUint32(0x18, text.length, true);
+  nv.setUint32(0x60, compText.length, true);
+  // 20-byte Build ID at 0x40 (rest zeros)
+  for (let i = 0; i < 20; i++) nso[0x40 + i] = 0xa0 + i;
+  nso.set(compText, NSO_HEADER_SIZE);
+
+  const hdr = parseNsoHeader(nso);
+  assert.equal(hdr.textCompressed, true);
+  assert.equal(hdr.buildId.length, 40);
+
+  const analysis = analyzeSwitchNso(nso);
+  assert.equal(analysis.readyToPatch, true);
+  assert.equal(analysis.isRareColorOffset, isRareOff);
+  assert.equal(analysis.sites.length, 2);
+
+  // Patch to 1/100 (41 rolls in G8/G9 1/4096)
+  const p100 = patchSwitchNso(analysis, 100);
+  assert.equal(new TextDecoder().decode(p100.ips32Patch.subarray(0, 5)), 'IPS32');
+  assert.equal(new TextDecoder().decode(p100.ips32Patch.subarray(p100.ips32Patch.length - 4)), 'EEOF');
+  assert.match(p100.pchtxt, new RegExp(`@nsobid-${hdr.buildId}`));
+  assert.match(p100.pchtxt, /@flag offset_shift 0x100/);
+
+  // Verify Loop 1 got `cmp w20, #41` and Loop 2 got `cmp w19, #41` + flipped `b.lt`
+  const cmp1 = new DataView(p100.hunks[0].after.buffer).getUint32(0, true);
+  assert.equal(cmp1, encodeAArch64CmpImm12(20, 41));
+  const br2 = new DataView(p100.hunks[2].after.buffer).getUint32(0, true);
+  assert.equal(br2 & 0x0f, 0x0b); // flipped from b.gt (0xC) to b.lt (0xB)
+
+  // Patch to 1/1 -> NOP on both `add wC, wC, #1`
+  const p1 = patchSwitchNso(analysis, 1);
+  assert.equal(p1.hunks.length, 2);
+  assert.equal(new DataView(p1.hunks[0].after.buffer).getUint32(0, true), 0xd503201f);
+});
+
+test('Optional shiny-lock bypass: G5 NDS & 3DS unlock locks only when explicitly enabled', () => {
+  // 1. G5 NDS uncompressed CalcPID fixture
+  const dec = new Uint8Array(0x8000);
+  dec.set([0x21, 0x06, 0xc0, 0xde, 0xde, 0xc0, 0x06, 0x21], 0xfcc);
+  const sdkStr = '[SDK+NINTENDO:DWC5.3.30054]\0[SDK+NINTENDO:BACKUP]\0[SDK+UBIQUITOUS:CPS]\0[SDK+UBIQUITOUS:SSL]\0[SDK+Nintendo:libVCT]\0';
+  for (let i = 0; i < sdkStr.length; i++) dec[0x1050 + i] = sdkStr.charCodeAt(i);
+  const tailOff = 0x5200;
+  const hookOff = tailOff + 18;
+  dec[hookOff - 0xb2] = 0x00;
+  dec[hookOff - 0xb1] = 0x20;
+  writeThumbBl(dec, hookOff - 0xb0, 0x4100);
+  dec.set(
+    [0x01, 0x20, 0x06, 0x99, 0x00, 0x04, 0x22, 0x1c, 0x02, 0x40, 0x09, 0x04, 0x8a, 0x42, 0x00, 0xd0, 0x44, 0x40, 0x20, 0x1c, 0xf8, 0xbd],
+    tailOff
+  );
+  const hdr = new Uint8Array(0x200);
+  const hv = new DataView(hdr.buffer);
+  for (const [off, s] of [[0x00, 'POKEMON W'], [0x0c, 'IRAF'], [0x10, '01']] as const) {
+    for (let i = 0; i < s.length; i++) hdr[off + i] = s.charCodeAt(i);
+  }
+  hv.setUint32(0x20, 0x4000, true);
+  hv.setUint32(0x28, 0x02004000, true);
+  hv.setUint32(0x2c, dec.length, true);
+  const ndsAnalysis = analyzeNdsArm9(parseNdsHeader(hdr, 128 * 1024 * 1024), dec);
+
+  const ndsDefault = patchNdsArm9(hdr, dec, ndsAnalysis, 100);
+  assert.equal(new DataView(ndsDefault.stub.bytes.buffer).getUint16(0x02, true), 0x2802); // cmp r0, #2 (locks kept)
+  assert.equal(new DataView(ndsDefault.stub.bytes.buffer).getUint16(0x04, true), 0xd121); // bne .ret
+
+  const ndsUnlocked = patchNdsArm9(hdr, dec, ndsAnalysis, 100, { unlockShinyLocks: true });
+  assert.equal(new DataView(ndsUnlocked.stub.bytes.buffer).getUint16(0x02, true), 0x2801); // cmp r0, #1 (locks bypassed)
+  assert.equal(new DataView(ndsUnlocked.stub.bytes.buffer).getUint16(0x04, true), 0xd021); // beq .ret
+
+  // 2. 3DS CoreData::Setup with `cmp r0, #2; beq +0x40` (NO_RARE) right before `bl IsRareColor`
+  const code = new Uint8Array(0x4000);
+  const cv = new DataView(code.buffer);
+  const isRareOff = 0x1000;
+  [0xe6ff3070, 0xe0230820, 0xe6ff2071, 0xe0200821, 0xe0200002, 0xe3500010, 0x33a00001, 0x23a00000, 0xe12fff1e].forEach(
+    (w, i) => cv.setUint32(isRareOff + i * 4, w, true)
+  );
+  cv.setUint32(0x1fe0, 0xe3500002, true); // cmp r0, #2 (NO_RARE)
+  cv.setUint32(0x1fe4, 0x0a000010, true); // beq +0x40
+  writeArmBl(code, 0x2000, isRareOff);
+  [0xe5d40023, 0xe2855001, 0xe1500005, 0xcaffffde].forEach((w, i) => cv.setUint32(0x2040 + i * 4, w, true));
+
+  const info: CtrContainerInfo = {
+    sourceKind: 'code.bin',
+    titleId: '0004000000055d00',
+    productCode: null,
+    gameName: 'Pokémon X',
+    gen: 6,
+    encrypted: false,
+    codeCompressed: false,
+    codeOffsetInFile: 0,
+    codeSizeInFile: code.length,
+    fileSize: code.length,
+  };
+  const ctrAnalysis = analyze3dsCode(info, code);
+  assert.equal(ctrAnalysis.noRareBranchOffset, 0x1fe4);
+
+  const ctrDefault = patch3dsCode(code, ctrAnalysis, 100);
+  assert.equal(ctrDefault.hunks.length, 1);
+
+  const ctrUnlocked = patch3dsCode(code, ctrAnalysis, 100, { unlockShinyLocks: true });
+  assert.equal(ctrUnlocked.hunks.length, 2);
+  const patchedCtr = applyIps(code, ctrUnlocked.ipsPatch);
+  assert.equal(new DataView(patchedCtr.buffer).getUint32(0x1fe4, true), 0xe320f000); // nop
+});
+
+test('Per-source toggles (G2 GBC & 3DS) and existing-rate inspection on already-patched ROMs', () => {
+  // 1. G2 GBC: egg-only toggle patches only InitEgg + checksum (no wild/starter hooks)
+  const gbc = createFixtureGbcRom();
+  const gbcAnalysis = analyzeGbcRom(gbc);
+  const eggOnly = patchGbcRom(gbc, gbcAnalysis, 100, { wild: false, staticGift: false, egg: true });
+  assert.equal(eggOnly.hunks.length, 3); // 1 egg stub + 1 egg hook + 1 checksum
+  assert.throws(
+    () => patchGbcRom(gbc, gbcAnalysis, 100, { wild: false, staticGift: false, egg: false }),
+    /au moins une source/
+  );
+
+  // 2. 3DS: egg-only toggle patches only CreateEgg
+  const code = new Uint8Array(0x4000);
+  const cv = new DataView(code.buffer);
+  const isRareOff = 0x1000;
+  [0xe6ff3070, 0xe0230820, 0xe6ff2071, 0xe0200821, 0xe0200002, 0xe3500010, 0x33a00001, 0x23a00000, 0xe12fff1e].forEach(
+    (w, i) => cv.setUint32(isRareOff + i * 4, w, true)
+  );
+  writeArmBl(code, 0x2000, isRareOff);
+  [0xe5d40023, 0xe2855001, 0xe1500005, 0xcaffffde].forEach((w, i) => cv.setUint32(0x2040 + i * 4, w, true));
+  writeArmBl(code, 0x3000, isRareOff);
+  [0xe2866001, 0xe1560007, 0x3affffe2].forEach((w, i) => cv.setUint32(0x3040 + i * 4, w, true));
+  const ctrInfo: CtrContainerInfo = {
+    sourceKind: 'code.bin',
+    titleId: '0004000000055d00',
+    productCode: null,
+    gameName: 'Pokémon X',
+    gen: 6,
+    encrypted: false,
+    codeCompressed: false,
+    codeOffsetInFile: 0,
+    codeSizeInFile: code.length,
+    fileSize: code.length,
+  };
+  const ctrAnalysis = analyze3dsCode(ctrInfo, code);
+  const ctrEggOnly = patch3dsCode(code, ctrAnalysis, 100, { encounters: false, egg: true });
+  assert.equal(ctrEggOnly.hunks.length, 1);
+  assert.equal(ctrEggOnly.hunks[0].offset, 0x3044);
+
+  // 3. Already-patched GBA ROM reports exact existingExtraRolls (81 for 1/100)
+  const gba = createFixtureGbaRom();
+  const gbaPatched = patchGbaRom(gba, analyzeGbaRom(gba), 100).patched;
+  const gbaRecheck = analyzeGbaRom(gbaPatched);
+  assert.equal(gbaRecheck.alreadyPatched, true);
+  assert.equal(gbaRecheck.existingExtraRolls, 81);
+  assert.match(gbaRecheck.warnings[0], /82 tirages PID/);
 });

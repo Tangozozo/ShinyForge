@@ -6,8 +6,9 @@
   <img src="https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
   <img src="https://img.shields.io/badge/100%25_Client--Side-Zero_Backend-16181D?style=flat-square" alt="100% Client-Side" />
-  <img src="https://img.shields.io/badge/Générations-G2_→_G7-E09132?style=flat-square" alt="G2 to G7" />
-  <img src="https://img.shields.io/badge/Tests-8%2F8_Passing-2EA043?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Générations-G2_→_G9-E09132?style=flat-square" alt="G2 to G9" />
+  <img src="https://img.shields.io/badge/Tests-24%2F24_Passing-2EA043?style=flat-square" alt="Tests Passing" />
+  <a href="https://tangozozo.github.io/ShinyForge/"><img src="https://img.shields.io/badge/Demo-GitHub_Pages-16181D?style=flat-square" alt="Live Demo" /></a>
 </p>
 
 **ShinyForge** est une application web **100 % client-side** (TypeScript + Vite) qui modifie le taux d'apparition des Pokémon chromatiques de la **2e à la 7e génération** (GBC, GBA, NDS, 3DS) par injection d'assembleur et patch binaire en mémoire locale — **sans jamais altérer les critères de légalité** (`< 8` en G3–G5, `< 16` en G6–G7).
@@ -24,7 +25,8 @@
 | **G3** | **GBA** — R/S/É, RF/VF | `.gba` | Hook `CreateBoxMon` (`OT_ID_PLAYER_ID`) + trampoline ARMv4T + boucle PID | `.gba` + `.ips` | Validé émulateur *(Émeraude FR)* |
 | **G4** | **NDS** — DPPl, HGSS | `.nds` (streaming `File.slice`) | Hook `BoxPokemon_InitWith` + lecture `*gSaveData → TrainerInfo` + recompression BLZ en place | `.nds` | Validé émulateur *(Platine FR, SoulSilver FR)* |
 | **G5** | **NDS** — N/B, N2/B2 (+ hacks) | `.nds` (streaming `File.slice`) | Hook `CalcPID` (genre + talent préservés) + recompression BLZ en place + CRC-16 `0x15E` | `.nds` | Validé émulateur *(Blanc FR)* · vérifié *(Blanc 2 / Noir 2, Boundless Black 2)* |
-| **G6–G7** | **3DS** — X/Y, ROSA, S/L, US/UL | `.3ds` décrypté ou `code.bin` | Patch ARM11 en place des boucles natives `CoreData::Setup` & `CreateEgg` (`IsRareColor < 16` intact) | `code.ips` (26–30 o) | Validé émulateur *(Pokémon X sur Azahar)* |
+| **G6–G7** | **3DS** — X/Y, ROSA, S/L, US/UL | `.3ds` décrypté ou `code.bin` | Patch ARM11 en place des boucles natives `CoreData::Setup` & `CreateEgg` (`IsRareColor < 16` intact) | `code.ips` (26–30 o) | Validé émulateur *(Pokémon X, ROSA, Soleil)* |
+| **G8–G9** | **Switch 1** — LGPE, SwSh, BDSP, PLA, SV, PLZA | `exefs/main` (NSO0, sans clés) | Décompression LZ4 + scan ARM64 (AArch64) `IsRareColor < 16` & boucles PID en place | `<BUILD_ID>.ips` (IPS32) + `.pchtxt` | Implémenté (tests unitaires verts · guide Atmosphère/Ryujinx/Eden inclus) |
 
 ---
 
@@ -73,11 +75,20 @@ L'intégralité de la démarche d'ingénierie, des obstacles rencontrés lors de
 
 ## Roadmap du projet
 
+### Complété (v1.0 → v1.2 — G2 → G7 + Sécurité P0 + Plugins ROM Hacks)
 - [x] **Phase 1 — Socle + G3 GBA Officiels** (Rubis, Saphir, Émeraude, RF, VF — validé émulateur Émeraude FR)
 - [x] **Phase 2 — G2 GBC Officiels** (Or, Argent, Cristal — validé émulateur Cristal FR)
 - [x] **Phase 3 — G4 & G5 NDS Officiels** (DPPl, HGSS, N/B, N2/B2 + streaming `File.slice()` + codec BLZ en place — validé émulateur Platine FR, SoulSilver FR, Blanc FR ; vérifié Blanc 2 / Noir 2)
-- [x] **Phase 4 — G6 & G7 3DS Officiels** (`.3ds` décrypté / `code.bin` → `code.ips` Azahar/Citra/Luma3DS — validé émulateur Pokémon X sur Azahar)
-- [ ] **Phase 5 — Plugins ROM Hacks & Déploiement** (architecture plugins par signature pour hacks majeurs CFRU / Unbound / Renegade Platinum en plus de *Boundless Black 2* déjà fonctionnel, validation G7 Soleil/Lune, déploiement GitHub Pages / Vercel)
+- [x] **Phase 4 — G6 & G7 3DS Officiels** (`.3ds` décrypté / `code.bin` → `code.ips` Azahar/Citra/Luma3DS — validé émulateur Pokémon X, ROSA et Soleil)
+- [x] **v1.1 (P0 Sécurité & Robustesse)** : zéro `innerHTML`, CSP stricte (`connect-src 'none'`), polices système, BLZ anti-bombe & bornes strictes, IPS `EOF` multi-chunk & borne 16 Mo, `.3ds` multi-tranches.
+- [x] **Phase 5 — Déploiement & Finitions UX** : CI GitHub Actions (`test` + `build`) → **[GitHub Pages live](https://tangozozo.github.io/ShinyForge/)**, onglet **Guide 3DS (Luma)** pas à pas, précision taux encodé ARM11, debounce + `localStorage`.
+- [x] **Phase 6 — Validation 100 % Officielle (G6/G7 & G4)** : ROSA et Soleil validés émulateur, auto-décompression BLZ sur `code.bin`, fallback dynamique `IsRareColor` G7, scan `SaveData_Ptr` DP.
+- [x] **Phase 7 — Architecture Plugins ROM Hacks (`src/core/plugins/`)** : registre déclaratif par signatures wildcard, idempotence « déjà patché », migration *Boundless Black 2*, plugins **CFRU** (*Unbound* / *Radical Red*), **`pokeemerald`-decomp**, **Drayano** (restauration `< 8` légal), streaming **Overlays NDS (Y9 / FAT)** et **diagnostic technique anonyme** sur ROM non reconnue.
+- [x] **Phase 8 — Web Worker, Export `.bps` & Granularité** : Web Worker typé zero-copy (`src/workers/patch.worker.ts`, BLZ NDS + LZ4 Switch) + encodeur **`.bps` (Beat Patch System v1)** paresseux pour GBA 32 Mo + toggles par source (G2 / 3DS) + levée optionnelle des shiny-locks (G5 / 3DS) + inspection du taux déjà patché.
+- [x] **Phase 9 — G8 & G9 Nintendo Switch 1 (dont *Légendes*)** : parser **NSO0** (`exefs/main`, décompression **LZ4** anti-bombe, extraction du Build ID) → scanner **ARM64 (AArch64)** → export **`<BUILD_ID>.ips` (IPS32)** et **`.pchtxt`** + onglet **Guide Switch** (Atmosphère / Ryujinx / Eden).
+
+### Prochaines étapes (v2.0 — voir [`docs/audit_roadmap.md`](docs/audit_roadmap.md))
+- [ ] **Phase 10 — Audit Légalité PKHeX** : validation complète PKHeX G2→G9 (Méthode 1, Synchro, œufs, XORoshiro128+) et tests sur binaires `exefs/main` Switch réels.
 
 ---
 
@@ -102,14 +113,21 @@ src/
 │   ├── asm/        # Assembleurs Thumb ARMv4T (GBA) et SM83 (GBC)
 │   ├── gba/        # Parser & patcher G3 (CreateBoxMon)
 │   ├── gbc/        # Parser & patcher G2 (DVs + checksum global)
-│   ├── nds/        # Parser NitroFS, codec BLZ in-place, hooks G4/G5
+│   ├── nds/        # Parser NitroFS, codec BLZ in-place, overlays Y9/FAT, hooks G4/G5
 │   ├── ctr/        # Parser NCSD/NCCH/ExeFS 3DS, patcher ARM11 -> code.ips
+│   ├── nx/         # Décompresseur LZ4, parser NSO0, scanner ARM64 -> IPS32 / .pchtxt
+│   ├── plugins/    # Registre déclaratif ROM hacks (CFRU, pokeemerald, Boundless B2, Drayano)
+│   ├── bps.ts      # Encodeur Beat Patch System v1 (>16 Mo, CRC-32)
+│   ├── bytes.ts    # Helpers binaires partagés (ASCII, LE u32)
+│   ├── diagnostic.ts # Rapport technique anonyme sur ROM non reconnue
 │   ├── ips.ts      # Encodeur IPS standard
 │   └── math.ts     # Calcul exact des relances PID
-├── main.ts         # Interface, streaming File.slice() & inspecteur ASM/Hex
+├── workers/
+│   └── patch.worker.ts # Web Worker typé (BLZ NDS & LZ4/ARM64 Switch)
+├── main.ts         # Interface WCAG 2.2, streaming File.slice() & inspecteur ASM/Hex
 └── style.css       # Design system sobre (mode clair / fond noir)
 tests/
-└── patcher.test.ts # 8 tests unitaires (G2, G3, G4, G5, 3DS, BLZ, IPS)
+└── patcher.test.ts # 24 tests unitaires (G2–G9, P0 sécurité, plugins, overlays Y9, BPS, Switch, shiny-locks)
 docs/
 ├── journal_technique.md
 └── ShinyForge_Journal_Technique.pdf
