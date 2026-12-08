@@ -37,6 +37,14 @@ import {
 import { isNsoBuffer, MAX_NSO_FILE_BYTES } from './core/nx/nso.ts';
 import { analyzeSwitchNso, patchSwitchNso, type NxAnalysis } from './core/nx/patcher.ts';
 import {
+  applyGbRandomizer,
+  detectGbGen1Header,
+  scanGbcGen2Tables,
+  scanGbGen1Tables,
+  type GbGen1Header,
+  type GbRandomizerTables,
+} from './core/randomizer/gb.ts';
+import {
   applyGbaRandomizer,
   scanGbaRandomizerTables,
   type GbaRandomizerTables,
@@ -87,7 +95,9 @@ const chkSrcStatic = $<HTMLInputElement>('chk-src-static');
 const chkSrcEgg = $<HTMLInputElement>('chk-src-egg');
 const unlockLocksWrap = $<HTMLLabelElement>('unlock-locks-wrap');
 const chkUnlockLocks = $<HTMLInputElement>('chk-unlock-locks');
+const shinyBlock = $<HTMLElement>('shiny-block');
 const randoBlock = $<HTMLElement>('rando-block');
+const randoScope = $<HTMLSpanElement>('rando-scope');
 const randoSeedInput = $<HTMLInputElement>('rando-seed');
 const btnRandoSeed = $<HTMLButtonElement>('btn-rando-seed');
 const chkRandoTradeEvo = $<HTMLInputElement>('chk-rando-trade-evo');
@@ -122,7 +132,7 @@ const guideNxPath = $<HTMLElement>('guide-nx-path');
 const asmBody = $<HTMLTableSectionElement>('asm-body');
 const diffBody = $<HTMLDivElement>('diff-body');
 
-type RomKind = 'gba' | 'gbc' | 'nds' | 'ctr' | 'nx';
+type RomKind = 'gb1' | 'gba' | 'gbc' | 'nds' | 'ctr' | 'nx';
 
 interface ActivePatch {
   kind: RomKind;
@@ -143,6 +153,8 @@ let loadedBytes: Uint8Array | null = null; // GBC/GBA full buffer, NDS arm9.bin,
 let loadedNdsHeader: Uint8Array | null = null;
 let gbaAnalysis: GbaAnalysis | null = null;
 let gbaRandoTables: GbaRandomizerTables | null = null;
+let gb1Header: GbGen1Header | null = null;
+let gbRandoTables: GbRandomizerTables | null = null;
 let gbcAnalysis: GbcAnalysis | null = null;
 let ndsAnalysis: NdsAnalysis | null = null;
 let ctrAnalysis: CtrAnalysis | null = null;
@@ -419,8 +431,22 @@ function updateRatePreview() {
   });
   document.getElementById('btn-custom-preset')?.classList.toggle('is-active', !matchedPreset);
 
-  const showRando = loadedKind === 'gba' && Boolean(gbaAnalysis?.readyToPatch && gbaRandoTables);
+  const isGb1 = loadedKind === 'gb1' && Boolean(gb1Header && gbRandoTables);
+  shinyBlock.classList.toggle('hidden', isGb1);
+
+  const showRando =
+    isGb1 ||
+    (loadedKind === 'gba' && Boolean(gbaAnalysis?.readyToPatch && gbaRandoTables)) ||
+    (loadedKind === 'gbc' && Boolean(gbcAnalysis?.readyToPatch && gbRandoTables));
   randoBlock.classList.toggle('hidden', !showRando);
+  if (showRando) {
+    randoScope.textContent =
+      loadedKind === 'gb1'
+        ? 'G1 Game Boy · Randomiseur & QoL'
+        : loadedKind === 'gbc'
+          ? 'G2 GBC · QoL & Randomiseur'
+          : 'G3 GBA · Seed partageable';
+  }
   const randoCfg = readRandomizerConfig();
   syncRandoPresetButtons(randoCfg);
   randoSummary.classList.add('hidden');
@@ -444,7 +470,35 @@ function updateRatePreview() {
   const seq = ++patchRenderSeq;
   currentPatch = null;
   try {
-    if (loadedBytes && loadedKind === 'gba' && gbaAnalysis?.readyToPatch) {
+    if (loadedBytes && loadedKind === 'gb1' && gbRandoTables) {
+      if (isRandomizerActive(randoCfg)) {
+        const rRes = applyGbRandomizer(loadedBytes, gbRandoTables, randoCfg, true);
+        const parts: string[] = [];
+        if (rRes.summary.tradeEvosFixed > 0) parts.push(`${rRes.summary.tradeEvosFixed} évo(s) échange`);
+        if (rRes.summary.catchRatesRaised > 0) parts.push(`${rRes.summary.catchRatesRaised} taux capture`);
+        if (rRes.summary.wildSlotsChanged > 0) parts.push(`${rRes.summary.wildSlotsChanged} sauvages`);
+        randoSummary.textContent =
+          parts.length > 0
+            ? `G1 actif (seed ${randoCfg.seed}) : ${parts.join(' · ')}.`
+            : 'Aucune table G1 correspondante trouvée pour ces options.';
+        randoSummary.classList.remove('hidden');
+        if (rRes.spoilerLog) btnExportSpoiler.classList.remove('hidden');
+        if (rRes.hunks.length > 0) {
+          currentPatch = {
+            kind: 'gb1',
+            patchedBytes: rRes.patched,
+            ipsPatch: rRes.ipsPatch,
+            spoilerLog: rRes.spoilerLog,
+            hunks: rRes.hunks,
+            stub: { bytes: new Uint8Array(0), lines: [] },
+            targetDenominator: 1,
+          };
+        }
+      } else {
+        randoSummary.textContent = 'G1 Game Boy : sélectionne un preset (QoL, Nuzlocke, Chaos) ou une option ci-dessus.';
+        randoSummary.classList.remove('hidden');
+      }
+    } else if (loadedBytes && loadedKind === 'gba' && gbaAnalysis?.readyToPatch) {
       let baseForShiny = loadedBytes;
       let randoHunks: PatchHunk[] = [];
       let spoilerLog: string | null = null;
@@ -486,16 +540,35 @@ function updateRatePreview() {
         targetDenominator: clamped,
       };
     } else if (loadedBytes && loadedKind === 'gbc' && gbcAnalysis?.readyToPatch) {
-      const res = patchGbcRom(loadedBytes, gbcAnalysis, clamped, {
+      let baseForShiny = loadedBytes;
+      let randoHunks: PatchHunk[] = [];
+      let spoilerLog: string | null = null;
+      if (gbRandoTables && isRandomizerActive(randoCfg)) {
+        const rRes = applyGbRandomizer(loadedBytes, gbRandoTables, randoCfg, false);
+        baseForShiny = rRes.patched;
+        randoHunks = rRes.hunks;
+        spoilerLog = rRes.spoilerLog;
+        const parts: string[] = [];
+        if (rRes.summary.tradeEvosFixed > 0) parts.push(`${rRes.summary.tradeEvosFixed} évo(s) échange`);
+        if (rRes.summary.catchRatesRaised > 0) parts.push(`${rRes.summary.catchRatesRaised} taux capture`);
+        if (parts.length > 0) {
+          randoSummary.textContent = `QoL G2 actif : ${parts.join(' · ')}.`;
+          randoSummary.classList.remove('hidden');
+          if (spoilerLog) btnExportSpoiler.classList.remove('hidden');
+        }
+      }
+      const res = patchGbcRom(baseForShiny, gbcAnalysis, clamped, {
         wild: chkSrcWild.checked,
         staticGift: chkSrcStatic.checked,
         egg: chkSrcEgg.checked,
       });
+      const allHunks = [...randoHunks, ...res.hunks];
       currentPatch = {
         kind: 'gbc',
         patchedBytes: res.patched,
-        ipsPatch: res.ipsPatch,
-        hunks: res.hunks,
+        ipsPatch: randoHunks.length === 0 ? res.ipsPatch : encodeIpsPatch(allHunks, loadedBytes),
+        spoilerLog,
+        hunks: allHunks,
         stub: res.stub,
         targetDenominator: clamped,
       };
@@ -605,7 +678,8 @@ function applyReadyPatchUi(patch: ActivePatch | null) {
       installGuideBody.textContent =
         'melonDS / DeSmuME / Delta / TWiLight Menu++ : ouvrir directement la ROM .nds téléchargée (compatible avec ta sauvegarde .sav existante).';
     } else {
-      btnExportRom.textContent = `Télécharger la ROM patchée (.${patch.kind})`;
+      const ext = patch.kind === 'gb1' ? 'gb' : patch.kind;
+      btnExportRom.textContent = `Télécharger la ROM patchée (.${ext})`;
       btnExportRom.disabled = false;
       if (patch.ipsPatch) {
         btnExportIps.textContent = 'Exporter uniquement le patch (.ips)';
@@ -618,8 +692,8 @@ function applyReadyPatchUi(patch: ActivePatch | null) {
         btnExportIps.disabled = true;
       }
       installGuideBody.textContent =
-        patch.kind === 'gbc'
-          ? 'SameBoy / mGBA / BGB / Delta : ouvrir la ROM .gbc patchée, ou appliquer le .ips sur ta ROM originale avec Flips / Lunar IPS.'
+        patch.kind === 'gb1' || patch.kind === 'gbc'
+          ? 'SameBoy / mGBA / BGB / Delta : ouvrir la ROM .gb/.gbc patchée, ou appliquer le .ips sur ta ROM originale avec Flips / Lunar IPS.'
           : 'mGBA / VBA-M / Delta / flashcart : ouvrir la ROM .gba patchée, ou appliquer le .ips / .bps sur ta ROM originale avec Flips.';
     }
     installGuide.classList.remove('hidden');
@@ -708,6 +782,8 @@ async function handleFile(file: File) {
   loadedNdsHeader = null;
   gbaAnalysis = null;
   gbaRandoTables = null;
+  gb1Header = null;
+  gbRandoTables = null;
   gbcAnalysis = null;
   ndsAnalysis = null;
   ctrAnalysis = null;
@@ -876,13 +952,31 @@ async function handleFile(file: File) {
       }
       const bytes = new Uint8Array(await file.arrayBuffer());
       loadedBytes = bytes;
-      const isGbc =
+      const isGbOrGbc =
         (bytes.length >= 0x150 && bytes[0x0104] === 0xce && bytes[0x0105] === 0xed) ||
         /\.gbc?$|\.gb$/i.test(file.name);
-      loadedKind = isGbc ? 'gbc' : 'gba';
+      const detectedGb1 = isGbOrGbc ? detectGbGen1Header(bytes) : null;
+      loadedKind = detectedGb1 ? 'gb1' : isGbOrGbc ? 'gbc' : 'gba';
 
-      if (loadedKind === 'gbc') {
+      if (loadedKind === 'gb1' && detectedGb1) {
+        gb1Header = detectedGb1;
+        gbRandoTables = scanGbGen1Tables(bytes);
+        if (matchRandomizerPreset(readRandomizerConfig()) === 'off') {
+          applyRandomizerPresetToUi('qol');
+        }
+        renderMetaRows([
+          { label: 'Console', value: 'G1 · Game Boy (Randomiseur & QoL)' },
+          { label: 'Jeu détecté', value: detectedGb1.gameName },
+          { label: 'Tables G1', value: `${gbRandoTables.tradeEvoOffsets.length} évo(s) · ${gbRandoTables.wildBlockOffsets.length} zone(s)` },
+          { label: 'Taille', value: fmtSize(detectedGb1.sizeBytes) },
+        ]);
+        addrRandom.textContent = 'N/A (G1)';
+        addrHook.textContent = `${gbRandoTables.wildBlockOffsets.length} zones`;
+        addrFree.textContent = 'En place';
+        renderWarnings([]);
+      } else if (loadedKind === 'gbc') {
         gbcAnalysis = analyzeGbcRom(bytes);
+        gbRandoTables = scanGbcGen2Tables(bytes);
         const { header, randomCpuAddr, sites, warnings } = gbcAnalysis;
         renderMetaRows([
           { label: 'Console', value: 'G2 · Game Boy Color' },
@@ -1086,7 +1180,11 @@ btnExportRom.addEventListener('click', () => {
   if (!currentPatch) return;
   const base = loadedName.replace(/\.(gba|gbc|gb|nds)$/i, '');
   const tag = Math.round(currentPatch.targetDenominator);
-  const outName = `${base} [Shiny 1-${tag} Legal].${currentPatch.kind}`;
+  const ext = currentPatch.kind === 'gb1' ? 'gb' : currentPatch.kind;
+  const outName =
+    currentPatch.kind === 'gb1'
+      ? `${base} [Randomizer ${readRandomizerConfig().seed}].gb`
+      : `${base} [Shiny 1-${tag} Legal].${ext}`;
   if (currentPatch.kind === 'nx' && currentPatch.ipsPatch && nxAnalysis) {
     triggerDownloadBlob(
       new Blob([currentPatch.ipsPatch.buffer as ArrayBuffer], { type: 'application/octet-stream' }),

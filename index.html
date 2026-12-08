@@ -22,7 +22,7 @@
         </div>
 
         <nav class="gen-nav" aria-label="Générations">
-          <span class="gen-item is-active" id="nav-g2">G2 GBC</span>
+          <span class="gen-item is-active" id="nav-g2">G1–G2 GB/C</span>
           <span class="gen-item is-active" id="nav-g3">G3 GBA</span>
           <span class="gen-item is-active" id="nav-g45">G4–G5 NDS</span>
           <span class="gen-item is-active" id="nav-g67">G6–G7 3DS</span>
@@ -67,7 +67,7 @@
             </div>
           </section>
 
-          <section class="block">
+          <section id="shiny-block" class="block">
             <div class="block-head">
               <h2>Taux de shiny cible</h2>
               <span class="hint-inline">Check vanilla <code>&lt; 8</code> intact</span>
@@ -121,7 +121,7 @@
           <section id="rando-block" class="block hidden">
             <div class="block-head">
               <h2>Randomiseur &amp; QoL</h2>
-              <span class="hint-inline">G3 GBA · Seed partageable</span>
+              <span id="rando-scope" class="hint-inline">G1–G3 · Seed partageable</span>
             </div>
 
             <div class="presets" role="group" aria-label="Presets Randomiseur">
@@ -286,7 +286,7 @@
                 </li>
               </ul>
 
-              <h4>Étapes pas à pas</h4>
+              <h4>Option A — Sur Nintendo 3DS déjà équipée de Luma3DS</h4>
               <ol class="guide-steps">
                 <li><strong>Éteins complètement</strong> ta Nintendo 3DS, retire sa carte SD et insère-la dans ton PC.</li>
                 <li>À la racine de la carte SD, ouvre le dossier <code>/luma/titles/</code> (crée les dossiers <code>luma</code> puis <code>titles</code> s’ils n’existent pas).</li>
@@ -300,10 +300,18 @@
                 <li>Lance ton jeu Pokémon : le taux de shiny est actif immédiatement sur ta sauvegarde existante.</li>
               </ol>
 
+              <h4>Option B — Sur émulateur (Azahar / Citra — PC &amp; Mobile)</h4>
+              <ol class="guide-steps">
+                <li>Ouvre <strong>Azahar</strong> (ou Citra) et repère ton jeu Pokémon dans la liste.</li>
+                <li>Fais un <strong>clic droit</strong> sur le jeu → <strong>Ouvrir le dossier des mods</strong> (<em>Open Mods Location</em>).</li>
+                <li>Dans le dossier qui s’ouvre (<code>load/mods/&lt;TITLE_ID&gt;/</code>), colle directement le fichier téléchargé nommé exactement <code>code.ips</code>.</li>
+                <li>Vérifie qu’aucun autre <code>code.ips</code> contradictoire ne se trouve dans ce dossier, puis lance le jeu : le patch est appliqué automatiquement en RAM.</li>
+              </ol>
+
               <h4>Désactiver ou changer de taux</h4>
               <p class="guide-intro">
                 Pour changer de taux, remplace simplement <code>code.ips</code> par le nouveau fichier. Pour revenir au taux
-                d’origine, supprime <code>code.ips</code> de la carte SD (ou décoche <code>Enable game patching</code>).
+                d’origine, supprime <code>code.ips</code> du dossier mods / de la carte SD (ou décoche <code>Enable game patching</code> sur 3DS).
               </p>
 
               <h4>Title IDs officiels (Pokémon 3DS)</h4>
@@ -312,7 +320,7 @@
                   <tr>
                     <th>Jeu</th>
                     <th>Title ID</th>
-                    <th>Chemin sur la carte SD (Luma3DS)</th>
+                    <th>Chemin Luma3DS (SD) / Azahar (mods)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -326,10 +334,6 @@
                   <tr><td>Pokémon Ultra-Lune</td><td><code>00040000001B5100</code></td><td><code>/luma/titles/00040000001B5100/code.ips</code></td></tr>
                 </tbody>
               </table>
-
-              <p class="guide-emu">
-                <strong>Sur émulateur (Azahar / Citra) :</strong> clic droit sur le jeu → <em>Ouvrir le dossier des mods</em> → placer <code>code.ips</code> dans <code>load/mods/&lt;TITLE_ID&gt;/code.ips</code>.
-              </p>
             </article>
           </div>
 
@@ -337,8 +341,8 @@
             <article class="guide-sheet">
               <h3>Installer un patch <code>&lt;BUILD_ID&gt;.ips</code> sur Nintendo Switch 1 (Atmosphère / Ryujinx / Eden)</h3>
               <p class="guide-intro">
-                Ce guide explique comment activer un patch ShinyForge (IPS32 ou <code>.pchtxt</code>) généré à partir du fichier
-                <code>exefs/main</code> (format NSO0, jamais de <code>.xci</code>/<code>.nsp</code> ni de clés) sur une console
+                Ce guide explique comment activer un patch ShinyForge (<strong>IPS32</strong> ou <code>.pchtxt</code>) généré à partir du fichier
+                <code>exefs/main</code> (format NSO0, jamais de <code>.xci</code>/<code>.nsp</code> ni de clés) sur une Switch
                 <strong>déjà équipée d’Atmosphère</strong> ou sur émulateur Switch.
               </p>
 
@@ -354,24 +358,29 @@
               <h4>Prérequis</h4>
               <ul class="guide-list">
                 <li>Le fichier <code>exefs/main</code> extrait de la <strong>même mise à jour</strong> que celle installée sur ta console ou ton émulateur (le <code>BUILD_ID</code> change à chaque mise à jour du jeu).</li>
-                <li>Une Nintendo Switch déjà configurée avec <strong>Atmosphère</strong>, ou un émulateur (<strong>Ryujinx / Eden</strong>).</li>
+                <li>Une Nintendo Switch déjà configurée avec <strong>Atmosphère</strong> (via <code>exefs_patches</code>), ou un émulateur (<strong>Ryujinx / Eden / Citron</strong>).</li>
               </ul>
 
-              <h4>Sur Nintendo Switch (Atmosphère)</h4>
+              <h4>Option A — Sur Nintendo Switch déjà sous Atmosphère</h4>
               <ol class="guide-steps">
-                <li>Éteins la console et insère la carte microSD dans ton PC (ou utilise le transfert SD habituel).</li>
-                <li>Crée le dossier <code>/atmosphere/exefs_patches/ShinyForge/</code> à la racine de la carte SD.</li>
-                <li>Copie-y le fichier IPS32 téléchargé en conservant exactement son nom <code>&lt;BUILD_ID&gt;.ips</code> :
+                <li>Éteins la console et insère la carte microSD dans ton PC (ou utilise ton accès SD habituel comme Hekate USB Tools).</li>
+                <li>À la racine de la carte microSD, ouvre (ou crée) le dossier <code>/atmosphere/exefs_patches/ShinyForge/</code>.</li>
+                <li>Copie-y le fichier <strong>IPS32</strong> téléchargé depuis ShinyForge en conservant <strong>exactement</strong> son nom <code>&lt;BUILD_ID&gt;.ips</code> (Atmosphère lit nativement les <code>.ips</code> dans <code>exefs_patches</code> ; n’utilise pas <code>.pchtxt</code> directement sur Switch sans IPSwitch) :
                   <div class="guide-path"><code id="guide-nx-path">/atmosphere/exefs_patches/ShinyForge/&lt;BUILD_ID&gt;.ips</code></div>
                 </li>
-                <li>Remets la carte microSD dans la Switch et lance ton jeu Pokémon : le patch est actif immédiatement sur ta sauvegarde existante.</li>
+                <li>Éjecte proprement la microSD, remets-la dans la Switch et démarre sous Atmosphère.</li>
+                <li>Lance ton jeu Pokémon : Atmosphère applique automatiquement le patch en RAM dès que le <code>BUILD_ID</code> correspond à ta version installée.</li>
+                <li><strong>Pour désactiver ou changer de taux :</strong> remplace simplement <code>&lt;BUILD_ID&gt;.ips</code> par un nouveau fichier, ou supprime le dossier <code>ShinyForge/</code>.</li>
               </ol>
 
-              <h4>Sur émulateur (Ryujinx / Eden)</h4>
+              <h4>Option B — Sur émulateur (Ryujinx / Eden / Citron)</h4>
               <ol class="guide-steps">
-                <li>Fais un clic droit sur ton jeu Pokémon → <strong>Ouvrir le répertoire des mods</strong>.</li>
-                <li>Crée un sous-dossier <code>ShinyForge/exefs/</code> et déposes-y <code>&lt;BUILD_ID&gt;.ips</code> (ou le fichier <code>.pchtxt</code>).</li>
-                <li>Vérifie dans les propriétés du jeu que le mod <strong>ShinyForge</strong> est bien coché, puis lance le jeu.</li>
+                <li>Ouvre ton émulateur (<strong>Ryujinx</strong>, <strong>Eden</strong> ou <strong>Citron</strong>) et repère ton jeu Pokémon dans la liste.</li>
+                <li>Fais un <strong>clic droit</strong> sur le jeu → <strong>Ouvrir le répertoire des mods</strong> (<em>Open Mods Directory</em>).</li>
+                <li>Crée le sous-dossier <code>ShinyForge/exefs/</code> à l’intérieur du répertoire ouvert (chemin complet : <code>mods/contents/&lt;TITLE_ID&gt;/ShinyForge/exefs/</code>).</li>
+                <li>Copie-y soit le fichier <strong><code>&lt;BUILD_ID&gt;.ips</code></strong> (recommandé, universel), soit le fichier <strong><code>&lt;BUILD_ID&gt;.pchtxt</code></strong>.</li>
+                <li>Fais un <strong>clic droit</strong> sur le jeu → <strong>Gérer les mods / Propriétés</strong> et vérifie que le mod <strong>ShinyForge</strong> est bien coché.</li>
+                <li>Lance le jeu : le taux modifié est actif immédiatement sur ta sauvegarde existante.</li>
               </ol>
 
               <h4>Title IDs officiels (Pokémon Switch 1)</h4>

@@ -98,7 +98,7 @@ Les actions sont classées par **urgence réelle** : d'abord ce qui protège l'u
   - **Randomisation :** Starters (aléatoire / 3 stades / choix libre), Sauvages (aléatoire / 1-pour-1 par zone / BST similaire / sans légendaires), Dresseurs (aléatoire / BST similaire / boost niveau), Talents (filtre anti-casés).
 - **UI & Pipeline composable :** onglet/panneau Randomiseur avec 4 presets + contrôles détaillés ; application Randomizer puis patch Shiny dans le même flux d'export (`.gba` / `.ips` / `.bps`).
 
-### Lot R2 — G1 Game Boy (Rouge / Bleu / Jaune) & G2 GBC (Or / Argent / Cristal)
+### Lot R2 — G1 Game Boy (Rouge / Bleu / Jaune) & G2 GBC (Or / Argent / Cristal) *(Implémenté · v3.0-beta)*
 - **G1 Game Boy (`.gb`, 1 Mo) :**
   - Détection dédiée (*Rouge*, *Bleu*, *Jaune*) → bascule automatique en **mode Randomiseur & QoL seul** *(les shiny n'apparaissant qu'en G2)*, réutilisation du checksum global `0x014E`.
   - Table de correspondance **ID interne G1 ↔ Pokédex National (1–151)** pour éviter tout *MissingNo.*

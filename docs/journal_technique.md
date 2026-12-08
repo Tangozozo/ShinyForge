@@ -199,6 +199,12 @@ Suite de tests automatisés : **8 / 8 tests unitaires validés (`npm.cmd test`)*
 - **Pipeline composable :** les modifications Randomizer/QoL (évolutions par échange/beauté → niveau 35–37 / bonheur, taux de capture min., starters 3 stades calculés dynamiquement depuis `gEvolutionTable`, sauvages BST ±15 % sans légendaires, dresseurs + boost niveau, talents sans Garde Mystik / Absentéisme) s'appliquent avant le patch taux shiny légal, avec export **Spoiler Log `.txt`** et support `.gba` / `.ips` / `.bps`.
 - **Qualité :** **29 / 29 tests verts**, `tsc --noEmit` et `vite build` sans erreur.
 
+### 8.1 Lot R2 — G1 Game Boy (Rouge/Bleu/Jaune), G2 GBC & Refonte UX
+- **Mise en page orientée joueur :** configurateur centré en cartes (`max-width: 1080px`) et tiroir dépliable en bas mettant les **Guides 3DS (Luma / Azahar)** et **Guide Switch (Atmosphère / Ryujinx / Eden)** avant l'inspecteur technique (ASM / Diff Hex).
+- **Moteur G1 & G2 (`src/core/randomizer/gb.ts`) :** détection automatique des ROMs G1 (masque le bloc taux shiny et passe en mode Randomiseur & QoL), table exacte des 151 IDs internes G1 (zéro MissingNo), conversion in-place des 4 évolutions par échange G1 et des 10 évolutions par échange/objet G2 vers Niveau 37, taux de capture minimum, sauvages G1 et recalcul du checksum global `0x014E`.
+- **Qualité :** **30 / 30 tests verts** (`tests/patcher.test.ts` + `tests/smoke.test.ts`), `tsc --noEmit` et `vite build` sans erreur.
+
+
 
 
 

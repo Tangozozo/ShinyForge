@@ -55,6 +55,13 @@ import {
 } from '../src/core/nx/patcher.ts';
 import { findAllPatterns, findPattern, parseHexPattern } from '../src/core/plugins/matcher.ts';
 import {
+  applyGbRandomizer,
+  detectGbGen1Header,
+  G1_DEX_TO_INTERNAL,
+  scanGbcGen2Tables,
+  scanGbGen1Tables,
+} from '../src/core/randomizer/gb.ts';
+import {
   applyGbaRandomizer,
   isValidGen3Species,
   scanGbaRandomizerTables,
@@ -1348,4 +1355,62 @@ test('Lot R1 Randomizer (G3 GBA): deterministic seed, trade evos, 3-stage starte
   assert.equal(shinyAnalysis.readyToPatch, true);
   const combined = patchGbaRom(res.patched, shinyAnalysis, 100);
   assert.ok(combined.ipsPatch !== null);
+});
+
+test('Lot R2 Randomizer (G1 GB & G2 GBC): trade evos, catch rate, G1 wilds (no MissingNo) & global checksum', () => {
+  // 1. G1 Red fixture with BaseStats, 4 trade evos, and 10-slot wild block
+  const g1 = new Uint8Array(64 * 1024);
+  g1.set([0xce, 0xed, 0x66, 0x66, 0xcc, 0x0d, 0x00, 0x0b], 0x0104);
+  const redTitle = 'POKEMON RED';
+  for (let i = 0; i < redTitle.length; i++) g1[0x0134 + i] = redTitle.charCodeAt(i);
+  const g1Hdr = detectGbGen1Header(g1);
+  assert.ok(g1Hdr);
+  assert.equal(g1Hdr.gameName, 'Pokémon Rouge (G1)');
+
+  // BaseStats at 0x4200 (28 bytes * 150)
+  g1.set([0x01, 0x2d, 0x31, 0x31, 0x2d, 0x41], 0x4200);
+  g1.set([0x02, 0x3c, 0x3e, 0x3f, 0x3c, 0x50], 0x4200 + 28);
+  // 4 trade evolutions (`03 01 <target> 00`)
+  g1.set([0x03, 0x01, 0x95, 0x00], 0x6000); // Alakazam
+  g1.set([0x03, 0x01, 0x7e, 0x00], 0x6010); // Machamp
+  g1.set([0x03, 0x01, 0x31, 0x00], 0x6020); // Golem
+  g1.set([0x03, 0x01, 0x0e, 0x00], 0x6030); // Gengar
+  // 10-slot wild grass block at 0x7000 (rate=25 + 10 × [lvl=5, Pidgey=0x24])
+  g1[0x7000] = 25;
+  for (let i = 0; i < 10; i++) {
+    g1[0x7001 + i * 2] = 5;
+    g1[0x7002 + i * 2] = 0x24;
+  }
+
+  const g1Tables = scanGbGen1Tables(g1);
+  assert.equal(g1Tables.baseStatsOffset, 0x4200);
+  assert.equal(g1Tables.tradeEvoOffsets.length, 4);
+  assert.equal(g1Tables.wildBlockOffsets.length, 1);
+
+  const g1Res = applyGbRandomizer(g1, g1Tables, { ...RANDOMIZER_PRESETS.nuzlocke, seed: 'GEN1-RUN' }, true);
+  assert.equal(g1Res.summary.tradeEvosFixed, 4);
+  assert.equal(g1Res.patched[0x6000], 0x01); // EV_LEVEL
+  assert.equal(g1Res.patched[0x6001], 37);   // Level 37
+  assert.equal(g1Res.summary.wildSlotsChanged, 10);
+  const validG1 = new Set(G1_DEX_TO_INTERNAL);
+  for (let i = 0; i < 10; i++) assert.ok(validG1.has(g1Res.patched[0x7002 + i * 2]));
+  const expectedSum = computeGbGlobalChecksum(g1Res.patched);
+  assert.equal((g1Res.patched[0x014e] << 8) | g1Res.patched[0x014f], expectedSum);
+  assert.deepEqual(applyIps(g1, g1Res.ipsPatch), g1Res.patched);
+
+  // 2. G2 Crystal fixture with BaseStats + trade evos (Alakazam 65, Scizor 212)
+  const g2 = createFixtureGbcRom();
+  g2.set([0x01, 0x2d, 0x31, 0x31, 0x2d, 0x41, 0x41], 0x5000);
+  g2.set([0x02, 0x3c, 0x3e, 0x3f, 0x3c, 0x50, 0x50], 0x5000 + 32);
+  g2.set([0x05, 0xff, 65, 0x00], 0x6200);  // Kadabra -> Alakazam
+  g2.set([0x05, 0x8f, 212, 0x00], 0x6210); // Scyther -> Scizor (Metal Coat)
+  const g2Tables = scanGbcGen2Tables(g2);
+  assert.equal(g2Tables.baseStatsOffset, 0x5000);
+  assert.equal(g2Tables.tradeEvoOffsets.length, 2);
+  const g2Res = applyGbRandomizer(g2, g2Tables, { ...RANDOMIZER_PRESETS.qol, seed: 'G2-QOL' }, false);
+  assert.equal(g2Res.summary.tradeEvosFixed, 2);
+  assert.equal(g2Res.patched[0x6200], 0x01);
+  assert.equal(g2Res.patched[0x6201], 37);
+  assert.equal(g2Res.patched[0x6210], 0x01);
+  assert.equal(g2Res.patched[0x6211], 37);
 });

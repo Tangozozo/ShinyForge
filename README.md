@@ -6,8 +6,8 @@
   <img src="https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
   <img src="https://img.shields.io/badge/100%25_Client--Side-Zero_Backend-16181D?style=flat-square" alt="100% Client-Side" />
-  <img src="https://img.shields.io/badge/Générations-G2_→_G9-E09132?style=flat-square" alt="G2 to G9" />
-  <img src="https://img.shields.io/badge/Tests-29%2F29_Passing-2EA043?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Générations-G1_→_G9-E09132?style=flat-square" alt="G1 to G9" />
+  <img src="https://img.shields.io/badge/Tests-30%2F30_Passing-2EA043?style=flat-square" alt="Tests Passing" />
   <a href="https://tangozozo.github.io/ShinyForge/"><img src="https://img.shields.io/badge/Demo-GitHub_Pages-16181D?style=flat-square" alt="Live Demo" /></a>
 </p>
 
@@ -90,7 +90,7 @@ L'intégralité de la démarche d'ingénierie, des obstacles rencontrés lors de
 
 ### v3.0 — Randomiseur & QoL 100 % Navigateur (G1 → G5 · voir [`docs/audit_roadmap.md`](docs/audit_roadmap.md))
 - [x] **Lot R1 — Socle Randomizer & G3 GBA** *(R/S/É, RF/VF)* : PRNG seedé (`src/core/randomizer/`), 4 presets (*Off · QoL · Nuzlocke · Chaos*) + contrôle libre (*Perso*), Spoiler Log `.txt`, suppression évolutions par échange/beauté, taux capture min., Starters (aléatoire / 3 stades), Sauvages (BST ±15 % / sans légendaires), Dresseurs (+ boost niveau), Talents (sans Garde Mystik / Absentéisme).
-- [ ] **Lot R2 — G1 Game Boy & G2 GBC** *(Rouge/Bleu/Jaune + Or/Argent/Cristal)* : mode Randomiseur & QoL sur G1 (sans taux shiny, table IDs internes 1–151 anti-MissingNo), évolutions par échange, Starters, Sauvages, Dresseurs.
+- [x] **Lot R2 — G1 Game Boy & G2 GBC** *(Rouge/Bleu/Jaune + Or/Argent/Cristal)* : mode Randomiseur & QoL sur G1 (`src/core/randomizer/gb.ts`, table IDs internes 1–151 anti-MissingNo, évolutions par échange niv. 37, taux capture, sauvages, checksum `0x014E`), QoL G2 cumulable avec le taux shiny, et guides détaillés 3DS/Switch (console CFW & émulateurs).
 - [ ] **Lot R3 — G4 & G5 NDS en streaming (`src/core/nds/narc.ts`)** : parser FNT/FAT/NARC via `File.slice()` (sans charger 512 Mo) + évolutions par échange, Sauvages, Dresseurs, Starters.
 - [ ] **Lot R4 — Mode Avancé / IronMON** : Stats de base, Types, Movesets, CTs, boost niveau dresseurs, champions thématiques.
 - [ ] **Calibrage terrain Switch / ROM hacks** : validation sur vrais binaires `exefs/main` Switch (dont BDSP Unity IL2CPP) et ROM hacks communautaires via le rapport diagnostic anonyme.

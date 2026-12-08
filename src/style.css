@@ -186,7 +186,8 @@ input:focus-visible,
   grid-column: 1 / -1;
 }
 
-.rail:has(#rando-block.hidden) > .block:not(.block-rom):not(.block-actions) {
+.rail:has(#rando-block.hidden) > .block:not(.block-rom):not(.block-actions),
+.rail:has(#shiny-block.hidden) > .block:not(.block-rom):not(.block-actions) {
   grid-column: 1 / -1;
 }
 
