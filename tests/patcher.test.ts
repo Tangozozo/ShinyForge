@@ -58,6 +58,7 @@ import {
   applyGbRandomizer,
   detectGbGen1Header,
   G1_DEX_TO_INTERNAL,
+  G2_LEGENDARIES,
   scanGbcGen2Tables,
   scanGbGen1Tables,
 } from '../src/core/randomizer/gb.ts';
@@ -1677,4 +1678,111 @@ test('Settings String (SoulLink / IronMON): round-trips presets & custom configs
   // 3. Rejects malformed codes
   assert.throws(() => decodeSettingsString('INVALID'), /invalide/);
   assert.throws(() => decodeSettingsString('SF3:99999:nuzlocke:SEED'), /invalide/);
+});
+
+test('NDS encdata.narc (DPPl 424 B & BW 232 B) and G2 GBC wild encounter randomization', async () => {
+  // 1. Platinum (DPPl 424 B) encdata.narc
+  const dpplZone = new Uint8Array(424);
+  const dv = new DataView(dpplZone.buffer);
+  for (let i = 0; i < 12; i++) dv.setUint32(4 + i * 8 + 4, 16, true); // walk 12
+  for (let i = 0; i < 10; i++) dv.setUint32(100 + i * 4, 19, true); // swarm/day/night/radar 10
+  for (let i = 0; i < 10; i++) dv.setUint32(164 + i * 4, 25, true); // dual-slot 10
+  for (const base of [208, 296, 340, 384]) {
+    for (let i = 0; i < 5; i++) dv.setUint32(base + i * 8 + 4, 129, true); // surf + 3 rods
+  }
+  const dpplEncNarc = buildFixtureNarc([dpplZone]);
+
+  // Build minimal NitroFS with `fielddata/encountdata/pl_enc_data.narc`
+  const buildSingleFileNds = (dirs: string[], fileName: string, fileData: Uint8Array) => {
+    const fnt = new Uint8Array(0x200);
+    const fv = new DataView(fnt.buffer);
+    const dirCount = dirs.length + 1;
+    let subCur = dirCount * 8;
+    for (let d = 0; d < dirCount; d++) {
+      fv.setUint32(d * 8, subCur, true);
+      fv.setUint16(d * 8 + 4, 0, true);
+      fv.setUint16(d * 8 + 6, d === 0 ? dirCount : 0xf000 | (d - 1), true);
+      if (d < dirs.length) {
+        const name = dirs[d];
+        fnt[subCur] = 0x80 | name.length;
+        for (let i = 0; i < name.length; i++) fnt[subCur + 1 + i] = name.charCodeAt(i);
+        fv.setUint16(subCur + 1 + name.length, 0xf000 | (d + 1), true);
+        subCur += 3 + name.length + 1; // +1 zero terminator
+      } else {
+        fnt[subCur] = fileName.length;
+        for (let i = 0; i < fileName.length; i++) fnt[subCur + 1 + i] = fileName.charCodeAt(i);
+        subCur += 1 + fileName.length + 1;
+      }
+    }
+    const rom = new Uint8Array(0x4000 + fileData.length);
+    const rv = new DataView(rom.buffer);
+    rv.setUint32(0x40, 0x1000, true);
+    rv.setUint32(0x44, fnt.length, true);
+    rv.setUint32(0x48, 0x2000, true);
+    rv.setUint32(0x4c, 8, true);
+    rom.set(fnt, 0x1000);
+    rv.setUint32(0x2000, 0x3000, true);
+    rv.setUint32(0x2004, 0x3000 + fileData.length, true);
+    rom.set(fileData, 0x3000);
+    return rom;
+  };
+
+  const platRom = buildSingleFileNds(['fielddata', 'encountdata'], 'pl_enc_data.narc', dpplEncNarc);
+  const platSlice = async (s: number, e: number) => platRom.slice(s, e);
+  const platIdx = await indexNdsRandomizerNarcs(platRom.subarray(0, 0x200), 'CPUF', platRom.length, platSlice);
+  assert.ok(platIdx?.encdata);
+  const platRes = await applyNdsRandomizerFromSlices(platIdx, platSlice, {
+    ...RANDOMIZER_PRESETS.nuzlocke,
+    seed: 'DPPL-WILD',
+    wilds: 'random',
+    noLegendariesInWilds: true,
+  });
+  assert.equal(platRes.summary.wildSlotsChanged, 52);
+  assert.equal(platRes.hunks.length, 1);
+
+  // 2. Black (BW 232 B) encdata.narc at `a/1/2/6`
+  const bwZone = new Uint8Array(232);
+  const bv = new DataView(bwZone.buffer);
+  for (let i = 0; i < 56; i++) bv.setUint16(8 + i * 4, 504, true); // Patrat
+  const bwEncNarc = buildFixtureNarc([bwZone]);
+  const bwRom = buildSingleFileNds(['a', '1', '2'], '6', bwEncNarc);
+  const bwSlice = async (s: number, e: number) => bwRom.slice(s, e);
+  const bwIdx = await indexNdsRandomizerNarcs(bwRom.subarray(0, 0x200), 'IRBF', bwRom.length, bwSlice);
+  assert.ok(bwIdx?.encdata);
+  const bwRes = await applyNdsRandomizerFromSlices(bwIdx, bwSlice, {
+    ...RANDOMIZER_PRESETS.chaos,
+    seed: 'BW-WILD',
+    wilds: 'random',
+    noLegendariesInWilds: true,
+  });
+  assert.equal(bwRes.summary.wildSlotsChanged, 56);
+  assert.equal(bwRes.hunks.length, 1);
+
+  // 3. G2 GBC 47-byte grass wild entries (3 contiguous routes = 63 slots)
+  const gbc = createFixtureGbcRom();
+  const baseWild = 0xc000;
+  for (let r = 0; r < 3; r++) {
+    const off = baseWild + r * 47;
+    gbc.set([1 + r, 2 + r, 10, 10, 10], off); // group, map, morning/day/night rates
+    for (let i = 0; i < 21; i++) {
+      gbc[off + 5 + i * 2] = 4 + (i % 5); // level 4..8
+      gbc[off + 6 + i * 2] = 16; // Pidgey
+    }
+  }
+  const g2Tables = scanGbcGen2Tables(gbc);
+  assert.equal(g2Tables.wildBlockOffsets.length, 3);
+  const g2Res = applyGbRandomizer(gbc, g2Tables, {
+    ...RANDOMIZER_PRESETS.nuzlocke,
+    seed: 'G2-WILD',
+    wilds: 'random',
+    noLegendariesInWilds: true,
+  });
+  assert.equal(g2Res.summary.wildSlotsChanged, 63);
+  for (const blockOff of g2Tables.wildBlockOffsets) {
+    for (let i = 0; i < 21; i++) {
+      const sp = g2Res.patched[blockOff + i * 2 + 1];
+      assert.ok(sp >= 1 && sp <= 251);
+      assert.equal(G2_LEGENDARIES.has(sp), false);
+    }
+  }
 });

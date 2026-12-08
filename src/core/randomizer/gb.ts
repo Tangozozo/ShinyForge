@@ -54,7 +54,7 @@ export interface GbRandomizerTables {
   gen: 1 | 2;
   baseStatsOffset: number | null;
   tradeEvoOffsets: number[];
-  wildBlockOffsets: number[]; // G1: 20-byte blocks (10 × [lvl, sp]), G2: 14-byte blocks (7 × [lvl, sp])
+  wildBlockOffsets: number[]; // G1: 20-byte blocks (10 × [lvl, sp]), G2: 42-byte blocks (21 × [lvl, sp])
 }
 
 const G1_VALID_TYPES: readonly number[] = [0, 1, 2, 3, 4, 5, 7, 8, 20, 21, 22, 23, 24, 25, 26];
@@ -161,7 +161,35 @@ export function scanGbcGen2Tables(bytes: Uint8Array): GbRandomizerTables {
     }
   }
 
-  return { gen: 2, baseStatsOffset, tradeEvoOffsets, wildBlockOffsets: [] };
+  // 3. G2 grass wild tables (`JohtoGrassWildMons` / `KantoGrassWildMons`):
+  // contiguous runs of >= 3 valid 47-byte entries: [group 1..26, map 1..40, 3 rates 1..50, 21 × (lvl 2..70, sp 1..251)]
+  const wildBlockOffsets: number[] = [];
+  const isG2GrassEntry = (off: number): boolean => {
+    if (off + 47 > bytes.length) return false;
+    const grp = bytes[off];
+    const map = bytes[off + 1];
+    if (grp < 1 || grp > 26 || map < 1 || map > 40) return false;
+    if (bytes[off + 2] < 1 || bytes[off + 2] > 50) return false;
+    if (bytes[off + 3] < 1 || bytes[off + 3] > 50) return false;
+    if (bytes[off + 4] < 1 || bytes[off + 4] > 50) return false;
+    for (let i = 0; i < 21; i++) {
+      const lvl = bytes[off + 5 + i * 2];
+      const sp = bytes[off + 6 + i * 2];
+      if (lvl < 2 || lvl > 70 || sp < 1 || sp > 251) return false;
+    }
+    return true;
+  };
+  for (let off = 0x4000; off <= bytes.length - 47 * 3; off++) {
+    if (!isG2GrassEntry(off) || !isG2GrassEntry(off + 47) || !isG2GrassEntry(off + 94)) continue;
+    let cur = off;
+    while (isG2GrassEntry(cur)) {
+      wildBlockOffsets.push(cur + 5);
+      cur += 47;
+    }
+    off = cur - 1;
+  }
+
+  return { gen: 2, baseStatsOffset, tradeEvoOffsets, wildBlockOffsets };
 }
 
 export function applyGbRandomizer(
@@ -256,7 +284,7 @@ export function applyGbRandomizer(
     }
   }
 
-  // 3. G1 Wild Encounters
+  // 3. G1 / G2 Wild Encounters
   if (tables.gen === 1 && config.wilds !== 'off' && tables.wildBlockOffsets.length > 0) {
     const pool = config.noLegendariesInWilds
       ? G1_DEX_TO_INTERNAL.filter((id) => !G1_LEGENDARY_INTERNAL.has(id))
@@ -272,6 +300,51 @@ export function applyGbRandomizer(
         label: `Sauvages G1 @ 0x${blockOff.toString(16).toUpperCase()} (10 slots)`,
         before,
         after: patched.slice(blockOff, blockOff + 20),
+      });
+    }
+  } else if (tables.gen === 2 && config.wilds !== 'off' && tables.wildBlockOffsets.length > 0) {
+    const pool: number[] = [];
+    for (let sp = 1; sp <= 251; sp++) {
+      if (config.noLegendariesInWilds && G2_LEGENDARIES.has(sp)) continue;
+      pool.push(sp);
+    }
+    const bstBySpecies = new Map<number, number>();
+    if (config.wilds === 'similar-bst' && tables.baseStatsOffset !== null) {
+      for (let sp = 1; sp <= 251; sp++) {
+        const base = tables.baseStatsOffset + (sp - 1) * 32;
+        if (base + 7 > sourceBytes.length) break;
+        let bst = 0;
+        for (let k = 1; k <= 6; k++) bst += sourceBytes[base + k];
+        bstBySpecies.set(sp, bst);
+      }
+    }
+    const pickG2Species = (origSp: number): number => {
+      if (config.wilds === 'similar-bst' && bstBySpecies.size > 0) {
+        const targetBst = bstBySpecies.get(origSp);
+        if (targetBst) {
+          const lo = targetBst * 0.85;
+          const hi = targetBst * 1.15;
+          const near = pool.filter((sp) => {
+            const b = bstBySpecies.get(sp);
+            return b !== undefined && b >= lo && b <= hi;
+          });
+          if (near.length > 0) return rng.pick(near);
+        }
+      }
+      return rng.pick(pool);
+    };
+    for (const blockOff of tables.wildBlockOffsets) {
+      const before = sourceBytes.slice(blockOff, blockOff + 42);
+      for (let i = 0; i < 21; i++) {
+        const spOff = blockOff + i * 2 + 1;
+        patched[spOff] = pickG2Species(patched[spOff]);
+        summary.wildSlotsChanged++;
+      }
+      hunks.push({
+        offset: blockOff,
+        label: `Sauvages G2 @ 0x${blockOff.toString(16).toUpperCase()} (21 slots)`,
+        before,
+        after: patched.slice(blockOff, blockOff + 42),
       });
     }
   }

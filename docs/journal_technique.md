@@ -213,6 +213,7 @@ Suite de tests automatisés : **8 / 8 tests unitaires validés (`npm.cmd test`)*
 - **Preset IronMON & options avancées (G1 → G5) :** ajout du preset 1-clic **IronMON** (`Off · QoL · Nuzlocke · Chaos · IronMON · Perso`) activant le **mélange des stats de base** (Fisher-Yates via `SeededRng` en préservant exactement le BST de chaque espèce), les **types aléatoires** (listes exactes par génération, excluant `TYPE_MYSTERY = 9` en G3/G4 et les trous d'index en G1/G2) et les **évolutions aléatoires** (cibles `targetSpecies` en G3 GBA et G4–G5 `evo.narc`).
 - **Qualité finale v3.0 :** **33 / 33 tests verts** (`tests/patcher.test.ts` + `tests/smoke.test.ts`), `tsc --noEmit` strict et `vite build` (ES2022) sans erreur.
 - **Profils 1-clic & partage SoulLink (`v3.1`) :** bandeau **Réglage automatique (1 clic)** (*Shasse Légale · Vanilla+ Solo · Nuzlocke / SoulLink · Chaos Fun · Kaizo IronMON +40 %*) avec prévisualisation explicative au survol/focus et au clic, presets taux shiny recalibrés (`Vanilla · 1/512 · 1/100 · 1/50 · 1/1 · Perso`), et **Settings String partageable** (`SF3:<taux>:<preset|flags>:<seed>`).
+- **Sauvages NDS & G2 GBC (`v3.2`) :** randomisation in-place des rencontres sauvages sur **NDS** via `encdata.narc` (DPPl 424 o/zone, HGSS 196 o/zone, BW/BW2 232 o × saisons) et **G2 GBC** via les tables d'herbes contiguës de 47 octets (`JohtoGrassWildMons` / `KantoGrassWildMons`, 21 slots/zone), avec support `similar-bst` (±15 %) et `noLegendariesInWilds`. **34 / 34 tests verts**.
 
 
 

@@ -14,12 +14,14 @@ import { isRandomizerActive, matchRandomizerPreset, type RandomizerConfig } from
 
 interface NdsNarcPaths {
   gen: 4 | 5;
+  encFormat: 'dppl' | 'hgss' | 'bw';
   maxSpecies: number;
   maxAbility: number;
   ability1Off: number;
   ability2Off: number;
   personal: string;
   evo: string;
+  encdata: string;
   trdata: string;
   trpoke: string;
 }
@@ -27,82 +29,99 @@ interface NdsNarcPaths {
 const NDS_NARC_MAP: Record<string, NdsNarcPaths> = {
   // Gen 4: Diamond / Pearl
   ADA: {
-    gen: 4, maxSpecies: 493, maxAbility: 123, ability1Off: 22, ability2Off: 23,
+    gen: 4, encFormat: 'dppl', maxSpecies: 493, maxAbility: 123, ability1Off: 22, ability2Off: 23,
     personal: 'poketool/personal/personal.narc',
     evo: 'poketool/personal/evo.narc',
+    encdata: 'fielddata/encountdata/d_enc_data.narc',
     trdata: 'poketool/trainer/trdata.narc',
     trpoke: 'poketool/trainer/trpoke.narc',
   },
   APA: {
-    gen: 4, maxSpecies: 493, maxAbility: 123, ability1Off: 22, ability2Off: 23,
+    gen: 4, encFormat: 'dppl', maxSpecies: 493, maxAbility: 123, ability1Off: 22, ability2Off: 23,
     personal: 'poketool/personal/personal.narc',
     evo: 'poketool/personal/evo.narc',
+    encdata: 'fielddata/encountdata/p_enc_data.narc',
     trdata: 'poketool/trainer/trdata.narc',
     trpoke: 'poketool/trainer/trpoke.narc',
   },
   // Gen 4: Platinum
   CPU: {
-    gen: 4, maxSpecies: 493, maxAbility: 123, ability1Off: 22, ability2Off: 23,
+    gen: 4, encFormat: 'dppl', maxSpecies: 493, maxAbility: 123, ability1Off: 22, ability2Off: 23,
     personal: 'poketool/personal/pl_personal.narc',
     evo: 'poketool/personal/evo.narc',
+    encdata: 'fielddata/encountdata/pl_enc_data.narc',
     trdata: 'poketool/trainer/trdata.narc',
     trpoke: 'poketool/trainer/trpoke.narc',
   },
   // Gen 4: HeartGold / SoulSilver
   IPK: {
-    gen: 4, maxSpecies: 493, maxAbility: 123, ability1Off: 22, ability2Off: 23,
+    gen: 4, encFormat: 'hgss', maxSpecies: 493, maxAbility: 123, ability1Off: 22, ability2Off: 23,
     personal: 'a/0/0/2',
     evo: 'a/0/3/4',
+    encdata: 'a/0/3/7',
     trdata: 'a/0/5/5',
     trpoke: 'a/0/5/6',
   },
   IPG: {
-    gen: 4, maxSpecies: 493, maxAbility: 123, ability1Off: 22, ability2Off: 23,
+    gen: 4, encFormat: 'hgss', maxSpecies: 493, maxAbility: 123, ability1Off: 22, ability2Off: 23,
     personal: 'a/0/0/2',
     evo: 'a/0/3/4',
+    encdata: 'a/1/3/6',
     trdata: 'a/0/5/5',
     trpoke: 'a/0/5/6',
   },
   // Gen 5: Black / White
   IRB: {
-    gen: 5, maxSpecies: 649, maxAbility: 164, ability1Off: 24, ability2Off: 25,
+    gen: 5, encFormat: 'bw', maxSpecies: 649, maxAbility: 164, ability1Off: 24, ability2Off: 25,
     personal: 'a/0/1/6',
     evo: 'a/0/1/9',
+    encdata: 'a/1/2/6',
     trdata: 'a/0/9/2',
     trpoke: 'a/0/9/3',
   },
   IRA: {
-    gen: 5, maxSpecies: 649, maxAbility: 164, ability1Off: 24, ability2Off: 25,
+    gen: 5, encFormat: 'bw', maxSpecies: 649, maxAbility: 164, ability1Off: 24, ability2Off: 25,
     personal: 'a/0/1/6',
     evo: 'a/0/1/9',
+    encdata: 'a/1/2/6',
     trdata: 'a/0/9/2',
     trpoke: 'a/0/9/3',
   },
   // Gen 5: Black 2 / White 2 (+ Boundless Black 2)
   IRE: {
-    gen: 5, maxSpecies: 649, maxAbility: 164, ability1Off: 24, ability2Off: 25,
+    gen: 5, encFormat: 'bw', maxSpecies: 649, maxAbility: 164, ability1Off: 24, ability2Off: 25,
     personal: 'a/0/1/6',
     evo: 'a/0/1/9',
+    encdata: 'a/1/2/7',
     trdata: 'a/0/9/1',
     trpoke: 'a/0/9/2',
   },
   IRD: {
-    gen: 5, maxSpecies: 649, maxAbility: 164, ability1Off: 24, ability2Off: 25,
+    gen: 5, encFormat: 'bw', maxSpecies: 649, maxAbility: 164, ability1Off: 24, ability2Off: 25,
     personal: 'a/0/1/6',
     evo: 'a/0/1/9',
+    encdata: 'a/1/2/7',
     trdata: 'a/0/9/1',
     trpoke: 'a/0/9/2',
   },
   IMW: {
-    gen: 5, maxSpecies: 649, maxAbility: 164, ability1Off: 24, ability2Off: 25,
+    gen: 5, encFormat: 'bw', maxSpecies: 649, maxAbility: 164, ability1Off: 24, ability2Off: 25,
     personal: 'a/0/1/6',
     evo: 'a/0/1/9',
+    encdata: 'a/1/2/7',
     trdata: 'a/0/9/1',
     trpoke: 'a/0/9/2',
   },
 };
 
 const NDS_BANNED_ABILITIES = new Set([25, 54, 112, 129]); // Wonder Guard, Truant, Slow Start, Defeatist
+const NDS_LEGENDARIES = new Set([
+  144, 145, 146, 150, 151,
+  243, 244, 245, 249, 250, 251,
+  377, 378, 379, 380, 381, 382, 383, 384, 385, 386,
+  480, 481, 482, 483, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493,
+  494, 638, 639, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649,
+]);
 const G4_VALID_TYPES: readonly number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17];
 const G5_VALID_TYPES: readonly number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 
@@ -110,6 +129,7 @@ export interface NdsRandomizerIndex {
   paths: NdsNarcPaths;
   personal: NitroFileEntry | null;
   evo: NitroFileEntry | null;
+  encdata: NitroFileEntry | null;
   trdata: NitroFileEntry | null;
   trpoke: NitroFileEntry | null;
 }
@@ -121,6 +141,7 @@ export interface NdsRandomizerSummary {
   statsShuffled: number;
   typesRandomized: number;
   abilitiesChanged: number;
+  wildSlotsChanged: number;
   trainerMonsChanged: number;
 }
 
@@ -143,11 +164,12 @@ export async function indexNdsRandomizerNarcs(
 
   const personal = fs.get(paths.personal) ?? null;
   const evo = fs.get(paths.evo) ?? null;
+  const encdata = fs.get(paths.encdata) ?? null;
   const trdata = fs.get(paths.trdata) ?? null;
   const trpoke = fs.get(paths.trpoke) ?? null;
-  if (!personal && !evo && !trpoke) return null;
+  if (!personal && !evo && !encdata && !trpoke) return null;
 
-  return { paths, personal, evo, trdata, trpoke };
+  return { paths, personal, evo, encdata, trdata, trpoke };
 }
 
 export async function applyNdsRandomizerFromSlices(
@@ -163,6 +185,7 @@ export async function applyNdsRandomizerFromSlices(
     statsShuffled: 0,
     typesRandomized: 0,
     abilitiesChanged: 0,
+    wildSlotsChanged: 0,
     trainerMonsChanged: 0,
   };
 
@@ -229,6 +252,7 @@ export async function applyNdsRandomizerFromSlices(
       config.randomizeAbilities ||
       config.shuffleBaseStats ||
       config.randomizeTypes ||
+      config.wilds === 'similar-bst' ||
       config.trainers === 'similar-bst')
   ) {
     const narc = await readNitroNarc(index.personal, readSlice);
@@ -302,7 +326,79 @@ export async function applyNdsRandomizerFromSlices(
     }
   }
 
-  // 3. Trainers (trdata + trpoke): randomize species & apply optional level boost in-place
+  // 3. Wild Encounters (encdata.narc: DPPl 424 B, HGSS 196 B, BW/BW2 232 B × seasons)
+  if (config.wilds !== 'off' && index.encdata) {
+    const narc = await readNitroNarc(index.encdata, readSlice);
+    const patchedEnc = new Uint8Array(narc.bytes);
+    const ev = new DataView(patchedEnc.buffer);
+    const wildPool: number[] = [];
+    for (let sp = 1; sp <= paths.maxSpecies; sp++) {
+      if (!config.noLegendariesInWilds || !NDS_LEGENDARIES.has(sp)) wildPool.push(sp);
+    }
+    const pickWild = (origSp: number): number => {
+      if (config.wilds === 'similar-bst' && bstMap.has(origSp)) {
+        const target = bstMap.get(origSp)!;
+        const tol = Math.max(40, Math.round(target * 0.15));
+        const near = wildPool.filter((sp) => {
+          const b = bstMap.get(sp);
+          return b !== undefined && Math.abs(b - target) <= tol;
+        });
+        if (near.length > 0) return rng.pick(near);
+      }
+      return rng.pick(wildPool);
+    };
+    const patchU32Species = (off: number) => {
+      const sp = ev.getUint32(off, true);
+      if (sp >= 1 && sp <= paths.maxSpecies) {
+        ev.setUint32(off, pickWild(sp), true);
+        summary.wildSlotsChanged++;
+      }
+    };
+    const patchU16Species = (off: number, mask = 0xffff) => {
+      const sp = ev.getUint16(off, true) & mask;
+      if (sp >= 1 && sp <= paths.maxSpecies) {
+        ev.setUint16(off, pickWild(sp), true);
+        summary.wildSlotsChanged++;
+      }
+    };
+
+    for (const sub of narc.entries) {
+      const b = sub.offset;
+      if (paths.encFormat === 'dppl' && sub.size >= 424) {
+        for (let i = 0; i < 12; i++) patchU32Species(b + 4 + i * 8 + 4); // walk 12
+        for (let i = 0; i < 10; i++) patchU32Species(b + 0x64 + i * 4); // swarm/day/night/radar
+        for (let i = 0; i < 10; i++) patchU32Species(b + 0xa4 + i * 4); // dual-slot
+        for (const base of [0xd0, 0x128, 0x154, 0x180]) {
+          for (let i = 0; i < 5; i++) patchU32Species(b + base + i * 8 + 4); // surf + 3 rods
+        }
+      } else if (paths.encFormat === 'hgss' && sub.size >= 196) {
+        for (let i = 0; i < 40; i++) patchU16Species(b + 0x14 + i * 2); // morn/day/night 36 + radio 4
+        for (let i = 0; i < 5; i++) patchU16Species(b + 0x64 + i * 4 + 2); // surf
+        for (let i = 0; i < 2; i++) patchU16Species(b + 0x78 + i * 4 + 2); // rock smash
+        for (const base of [0x80, 0x94, 0xa8]) {
+          for (let i = 0; i < 5; i++) patchU16Species(b + base + i * 4 + 2); // rods
+        }
+        for (let i = 0; i < 4; i++) patchU16Species(b + 0xbc + i * 2); // swarm
+      } else if (paths.encFormat === 'bw' && sub.size >= 232) {
+        const seasons = Math.floor(sub.size / 232);
+        for (let s = 0; s < seasons; s++) {
+          const sBase = b + s * 232 + 8;
+          for (let i = 0; i < 56; i++) patchU16Species(sBase + i * 4, 0x07ff);
+        }
+      }
+    }
+
+    if (summary.wildSlotsChanged > 0) {
+      hunks.push({
+        offset: index.encdata.romOffset,
+        label: `NARC encdata (${summary.wildSlotsChanged} slots sauvages)`,
+        before: narc.bytes.slice(0, Math.min(16, narc.bytes.length)),
+        after: patchedEnc,
+      });
+    }
+  }
+
+  // 4. Trainers (trdata + trpoke): randomize species & apply optional level boost in-place
   if ((config.trainers !== 'off' || config.trainerLevelBoostPct > 0) && index.trdata && index.trpoke) {
     const [trDataNarc, trPokeNarc] = await Promise.all([
       readNitroNarc(index.trdata, readSlice),
@@ -377,6 +473,7 @@ export async function applyNdsRandomizerFromSlices(
     `Types randomisés                     : ${summary.typesRandomized}`,
     `Taux capture min. relevés            : ${summary.catchRatesRaised}`,
     `Talents randomisés                   : ${summary.abilitiesChanged}`,
+    `Slots sauvages modifiés              : ${summary.wildSlotsChanged}`,
     `Pokémon de dresseurs modifiés        : ${summary.trainerMonsChanged} (boost niv. +${config.trainerLevelBoostPct} %)`,
     '',
   ].join('\n');

@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
   <img src="https://img.shields.io/badge/100%25_Client--Side-Zero_Backend-16181D?style=flat-square" alt="100% Client-Side" />
   <img src="https://img.shields.io/badge/Générations-G1_→_G9-E09132?style=flat-square" alt="G1 to G9" />
-  <img src="https://img.shields.io/badge/Tests-33%2F33_Passing-2EA043?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-34%2F34_Passing-2EA043?style=flat-square" alt="Tests Passing" />
   <a href="https://tangozozo.github.io/ShinyForge/"><img src="https://img.shields.io/badge/Demo-GitHub_Pages-16181D?style=flat-square" alt="Live Demo" /></a>
 </p>
 
@@ -90,8 +90,8 @@ L'intégralité de la démarche d'ingénierie, des obstacles rencontrés lors de
 
 ### v3.0 — Randomiseur & QoL 100 % Navigateur (G1 → G5 · voir [`docs/audit_roadmap.md`](docs/audit_roadmap.md))
 - [x] **Lot R1 — Socle Randomizer & G3 GBA** *(R/S/É, RF/VF)* : PRNG seedé (`src/core/randomizer/`), 4 presets (*Off · QoL · Nuzlocke · Chaos*) + contrôle libre (*Perso*), Spoiler Log `.txt`, suppression évolutions par échange/beauté, taux capture min., Starters (aléatoire / 3 stades), Sauvages (BST ±15 % / sans légendaires), Dresseurs (+ boost niveau), Talents (sans Garde Mystik / Absentéisme).
-- [x] **Lot R2 — G1 Game Boy & G2 GBC** *(Rouge/Bleu/Jaune + Or/Argent/Cristal)* : mode Randomiseur & QoL sur G1 (`src/core/randomizer/gb.ts`, table IDs internes 1–151 anti-MissingNo, évolutions par échange niv. 37, taux capture, sauvages, checksum `0x014E`), QoL G2 cumulable avec le taux shiny, et guides détaillés 3DS/Switch (console CFW & émulateurs).
-- [x] **Lot R3 — G4 & G5 NDS en streaming (`src/core/nds/narc.ts`, `src/core/randomizer/nds.ts`)** : parser NitroFS FNT/FAT/NARC via `File.slice()` (zéro chargement complet de 512 Mo) + évolutions par échange/beauté, taux capture, talents (sans Garde Mystik / Absentéisme / Début Calme / Défaitiste), dresseurs (+ boost niveau) et Spoiler Log `.txt` sur DPPl, HGSS, N/B et N2/B2.
+- [x] **Lot R2 — G1 Game Boy & G2 GBC** *(Rouge/Bleu/Jaune + Or/Argent/Cristal)* : mode Randomiseur & QoL sur G1 et G2 (`src/core/randomizer/gb.ts`, table IDs internes 1–151 anti-MissingNo, sauvages G1 et G2 herbes 47 o avec BST ±15 % et sans légendaires, évolutions par échange niv. 37, taux capture, checksum `0x014E`), cumulable avec le taux shiny G2, et guides détaillés 3DS/Switch (console CFW & émulateurs).
+- [x] **Lot R3 — G4 & G5 NDS en streaming (`src/core/nds/narc.ts`, `src/core/randomizer/nds.ts`)** : parser NitroFS FNT/FAT/NARC via `File.slice()` (zéro chargement complet de 512 Mo) + sauvages (`encdata.narc` DPPl 424 o, HGSS 196 o, BW/BW2 232 o avec BST ±15 % et sans légendaires), évolutions par échange/beauté, taux capture, talents (sans Garde Mystik / Absentéisme / Début Calme / Défaitiste), dresseurs (+ boost niveau) et Spoiler Log `.txt` sur DPPl, HGSS, N/B et N2/B2.
 - [x] **Lot R4 — Mode Avancé / IronMON** : preset **IronMON** en 1 clic (`Off · QoL · Nuzlocke · Chaos · IronMON · Perso`), mélange des **Stats de base** (BST total strictement conservé), **Types aléatoires** (sans type `???` ni glitch G1/G2), et **Évolutions aléatoires** (G3–G5).
 - [ ] **Calibrage terrain Switch / ROM hacks** : validation sur vrais binaires `exefs/main` Switch (dont BDSP Unity IL2CPP) et ROM hacks communautaires via le rapport diagnostic anonyme.
 
@@ -134,7 +134,7 @@ src/
 ├── main.ts         # Interface WCAG 2.2, streaming File.slice() & inspecteur ASM/Hex
 └── style.css       # Design system sobre (mode clair / fond noir)
 tests/
-├── patcher.test.ts # 25 tests unitaires (G2–G9, P0 sécurité, plugins, overlays Y9, BPS, Switch, Phase 10)
+├── patcher.test.ts # 31 tests unitaires (G1–G9, P0 sécurité, plugins, overlays Y9, BPS, Switch, Randomizer)
 └── smoke.test.ts   # 3 smoke-tests UI/CSP/WCAG (zéro innerHTML, contrat DOM, onglets, defaults)
 docs/
 ├── journal_technique.md

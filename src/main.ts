@@ -611,10 +611,13 @@ function updateRatePreview() {
         randoHunks = rRes.hunks;
         spoilerLog = rRes.spoilerLog;
         const parts: string[] = [];
+        if (rRes.summary.wildSlotsChanged > 0) parts.push(`${rRes.summary.wildSlotsChanged} sauvages`);
         if (rRes.summary.tradeEvosFixed > 0) parts.push(`${rRes.summary.tradeEvosFixed} évo(s) échange`);
         if (rRes.summary.catchRatesRaised > 0) parts.push(`${rRes.summary.catchRatesRaised} taux capture`);
+        if (rRes.summary.statsShuffled > 0) parts.push(`${rRes.summary.statsShuffled} stats`);
+        if (rRes.summary.typesRandomized > 0) parts.push(`${rRes.summary.typesRandomized} types`);
         if (parts.length > 0) {
-          randoSummary.textContent = `QoL G2 actif : ${parts.join(' · ')}.`;
+          randoSummary.textContent = `Randomiseur G2 (seed ${randoCfg.seed}) : ${parts.join(' · ')}.`;
           randoSummary.classList.remove('hidden');
           if (spoilerLog) btnExportSpoiler.classList.remove('hidden');
         }
@@ -675,6 +678,7 @@ function updateRatePreview() {
             const allHunks = rRes ? [...res.hunks, ...rRes.hunks] : res.hunks;
             if (rRes) {
               const parts: string[] = [];
+              if (rRes.summary.wildSlotsChanged > 0) parts.push(`${rRes.summary.wildSlotsChanged} sauvages`);
               if (rRes.summary.tradeEvosFixed > 0) parts.push(`${rRes.summary.tradeEvosFixed} évo(s) échange`);
               if (rRes.summary.catchRatesRaised > 0) parts.push(`${rRes.summary.catchRatesRaised} taux capture`);
               if (rRes.summary.abilitiesChanged > 0) parts.push(`${rRes.summary.abilitiesChanged} talents`);
