@@ -149,7 +149,7 @@ let ctrAnalysis: CtrAnalysis | null = null;
 let nxAnalysis: NxAnalysis | null = null;
 let currentDiagnostic: DiagnosticReport | null = null;
 let currentPatch: ActivePatch | null = null;
-let activeTab: 'asm' | 'diff' | 'guide' | 'guide-nx' = 'asm';
+let activeTab: 'asm' | 'diff' | 'guide' | 'guide-nx' = 'guide';
 
 // Lazy-initialized Web Worker with end-to-end typing, 20 s safety timeout, and zero-copy transfers
 let patchWorker: Worker | null = null;

@@ -212,17 +212,17 @@
           <section class="sheet">
           <div class="sheet-bar">
             <div class="tabs" role="tablist">
-              <button type="button" class="tab is-active" id="tab-btn-asm" data-tab="asm" role="tab" aria-selected="true">
-                Routine ASM Injectée
-              </button>
-              <button type="button" class="tab" data-tab="diff" role="tab" aria-selected="false">
-                Diff Hexadécimal
-              </button>
-              <button type="button" class="tab" data-tab="guide" role="tab" aria-selected="false">
+              <button type="button" class="tab is-active" data-tab="guide" role="tab" aria-selected="true">
                 Guide 3DS (Luma)
               </button>
               <button type="button" class="tab" data-tab="guide-nx" role="tab" aria-selected="false">
                 Guide Switch
+              </button>
+              <button type="button" class="tab" id="tab-btn-asm" data-tab="asm" role="tab" aria-selected="false">
+                Routine ASM Injectée
+              </button>
+              <button type="button" class="tab" data-tab="diff" role="tab" aria-selected="false">
+                Diff Hexadécimal
               </button>
             </div>
 
@@ -234,7 +234,7 @@
             </div>
           </div>
 
-          <div id="inspector-empty" class="sheet-empty">
+          <div id="inspector-empty" class="sheet-empty hidden">
             <p class="empty-lead">Aucune ROM analysée.</p>
             <p class="empty-sub">
               Dépose une ROM <code>.gbc</code> ou <code>.gba</code> à gauche pour inspecter le désassemblage et le diff binaire avant téléchargement.
@@ -259,7 +259,7 @@
             <div id="diff-body" class="diff-list"></div>
           </div>
 
-          <div id="tab-guide" class="sheet-scroll hidden">
+          <div id="tab-guide" class="sheet-scroll">
             <article class="guide-sheet">
               <h3>Installer un patch <code>code.ips</code> sur Nintendo 3DS (Luma3DS)</h3>
               <p class="guide-intro">

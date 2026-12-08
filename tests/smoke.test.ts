@@ -55,7 +55,7 @@ test('Smoke WCAG 2.2 & Tabs: tablist, panels, live regions, and safe default che
 
   // Every data-tab button has a matching panel (#tab-<name>)
   const tabNames = Array.from(html.matchAll(/data-tab="([^"]+)"/g), (m) => m[1]);
-  assert.deepEqual(tabNames, ['asm', 'diff', 'guide', 'guide-nx']);
+  assert.deepEqual(tabNames, ['guide', 'guide-nx', 'asm', 'diff']);
   for (const t of tabNames) {
     assert.match(html, new RegExp(`id="tab-${t}"`), `Panneau #tab-${t} manquant`);
   }
