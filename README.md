@@ -75,7 +75,7 @@ L'intégralité de la démarche d'ingénierie, des obstacles rencontrés lors de
 
 ## Roadmap du projet
 
-### Complété (v1.0 → v1.2 — G2 → G7 + Sécurité P0 + Plugins ROM Hacks)
+### Complété (v1.0 → v2.0 — Taux Shiny Légal G2 → G9 + Plugins + Switch 1 + Légalité PKHeX)
 - [x] **Phase 1 — Socle + G3 GBA Officiels** (Rubis, Saphir, Émeraude, RF, VF — validé émulateur Émeraude FR)
 - [x] **Phase 2 — G2 GBC Officiels** (Or, Argent, Cristal — validé émulateur Cristal FR)
 - [x] **Phase 3 — G4 & G5 NDS Officiels** (DPPl, HGSS, N/B, N2/B2 + streaming `File.slice()` + codec BLZ en place — validé émulateur Platine FR, SoulSilver FR, Blanc FR ; vérifié Blanc 2 / Noir 2)
@@ -88,8 +88,12 @@ L'intégralité de la démarche d'ingénierie, des obstacles rencontrés lors de
 - [x] **Phase 9 — G8 & G9 Nintendo Switch 1 (dont *Légendes*)** : parser **NSO0** (`exefs/main`, décompression **LZ4** anti-bombe, extraction du Build ID) → scanner **ARM64 (AArch64)** → export **`<BUILD_ID>.ips` (IPS32)** et **`.pchtxt`** + onglet **Guide Switch** (Atmosphère / Ryujinx / Eden).
 - [x] **Phase 10 — Audit Légalité PKHeX, Préservation RNG & Smoke Tests UI** : simulateurs & validateurs natifs (`src/core/legality.ts` : DVs G2, Méthode 1 PID/IV + Nature Synchro G3/G4, genre/talent G5, XORoshiro128+ Switch), routine ARMv4T Thumb `mod25` vérifiée par VM, et smoke-tests UI/CSP/WCAG (`tests/smoke.test.ts`).
 
-### Suite (calibrage terrain)
-- [ ] Validation sur de vrais binaires `exefs/main` Switch (dont BDSP Unity IL2CPP) et ROM hacks communautaires via le rapport diagnostic anonyme.
+### Prochaine grande version : v3.0 — Randomiseur & QoL 100 % Navigateur (G1 → G5 · voir [`docs/audit_roadmap.md`](docs/audit_roadmap.md))
+- [ ] **Lot R1 — Socle Randomizer & G3 GBA** *(R/S/É, RF/VF)* : PRNG seedé, 4 presets (*Désactivé · QoL Pur · Nuzlocke Équilibré · Chaos*) + contrôle libre (*Perso*), Spoiler Log `.txt`, suppression évolutions par échange, Starters, Sauvages (BST ±15 % / sans légendaires), Dresseurs, Talents.
+- [ ] **Lot R2 — G1 Game Boy & G2 GBC** *(Rouge/Bleu/Jaune + Or/Argent/Cristal)* : mode Randomiseur & QoL sur G1 (sans taux shiny, table IDs internes 1–151 anti-MissingNo), évolutions par échange, Starters, Sauvages, Dresseurs.
+- [ ] **Lot R3 — G4 & G5 NDS en streaming (`src/core/nds/narc.ts`)** : parser FNT/FAT/NARC via `File.slice()` (sans charger 512 Mo) + évolutions par échange, Sauvages, Dresseurs, Starters.
+- [ ] **Lot R4 — Mode Avancé / IronMON** : Stats de base, Types, Movesets, CTs, boost niveau dresseurs, champions thématiques.
+- [ ] **Calibrage terrain Switch / ROM hacks** : validation sur vrais binaires `exefs/main` Switch (dont BDSP Unity IL2CPP) et ROM hacks communautaires via le rapport diagnostic anonyme.
 
 ---
 

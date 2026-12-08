@@ -1,4 +1,4 @@
-# ShinyForge — Roadmap Complète & Plan d'Action Unifié (v1.1 → v2.0)
+# ShinyForge — Roadmap Complète & Plan d'Action Unifié (v1.0 → v3.0)
 
 > **État actuel (v2.0 — Phases 0 → 10 complètes : G2 → G9, P0 Sécurité, Plugins ROM Hacks, `.bps`, Web Worker, Switch 1, Légalité PKHeX & Smoke Tests UI) :**
 > - **G2 GBC** (Or / Argent / Cristal + toggles par source) — Validé émulateur *(Cristal FR)*
@@ -79,8 +79,46 @@ Les actions sont classées par **urgence réelle** : d'abord ce qui protège l'u
 
 ---
 
+## v3.0 — Randomiseur & QoL 100 % Navigateur (G1 → G5)
+
+> **Vision produit :** proposer une alternative 100 % navigateur (zéro Java, zéro installation, zéro upload) aux randomiseurs desktop (*Universal Pokémon Randomizer ZX / FVX*), composable avec le patcher taux shiny légal de ShinyForge.
+>
+> **UX retenue — Presets 1-clic + Contrôle libre :**
+> - **4 presets** qui pré-remplissent les cases : **Désactivé** *(shiny légal uniquement)*, **QoL Pur** *(évolutions par échange supprimées uniquement)*, **Nuzlocke Équilibré** *(starters 3 stades, sauvages & dresseurs BST ±15 %, sans légendaires, évolutions par échange supprimées)*, **Chaos** *(starters, sauvages, dresseurs & talents aléatoires, filtre anti-Garde Mystik / Absentéisme)*.
+> - **Contrôle libre** : chaque option reste modifiable individuellement (bascule automatique en mode **Perso**), avec **seed reproductible** (partageable en SoulLink / Versus) et export **Spoiler Log `.txt`**.
+> - **Séparation légalité claire :** avertissement explicite que toute randomisation sort de la légalité PKHeX tout en restant 100 % stable en émulateur et sur console.
+
+### Lot R1 — Socle Randomizer & G3 GBA (R/S/É, RF/VF)
+- **Moteur agnostique (`src/core/randomizer/`) :**
+  - `rng.ts` : PRNG déterministe par seed (chaîne ou entier).
+  - `engine.ts` : règles métier (filtre BST ±15 %, filtre 3 stades d'évolution, exclusion légendaires, suppression évolutions par échange, filtre talents bannis, génération du **Spoiler Log `.txt`**).
+- **Adaptateur G3 GBA par signature multi-langues (`src/core/randomizer/gba.ts`) :**
+  - Localisation automatique sans `.ini` par signature (`gBaseStats` via Bulbizarre, `gEvolutionTable`, `gWildMonHeaders`, `gTrainers`, starters) — compatible FR/EN/DE/ES/IT/JP.
+  - **QoL :** suppression des évolutions par échange / impossibles (niveau 37 / pierre), taux de capture minimum (optionnel).
+  - **Randomisation :** Starters (aléatoire / 3 stades / choix libre), Sauvages (aléatoire / 1-pour-1 par zone / BST similaire / sans légendaires), Dresseurs (aléatoire / BST similaire / boost niveau), Talents (filtre anti-casés).
+- **UI & Pipeline composable :** onglet/panneau Randomiseur avec 4 presets + contrôles détaillés ; application Randomizer puis patch Shiny dans le même flux d'export (`.gba` / `.ips` / `.bps`).
+
+### Lot R2 — G1 Game Boy (Rouge / Bleu / Jaune) & G2 GBC (Or / Argent / Cristal)
+- **G1 Game Boy (`.gb`, 1 Mo) :**
+  - Détection dédiée (*Rouge*, *Bleu*, *Jaune*) → bascule automatique en **mode Randomiseur & QoL seul** *(les shiny n'apparaissant qu'en G2)*, réutilisation du checksum global `0x014E`.
+  - Table de correspondance **ID interne G1 ↔ Pokédex National (1–151)** pour éviter tout *MissingNo.*
+  - **Évolutions par échange** (`EV_TRADE = 3` → niveau 37 : Kadabra, Machopeur, Gravalanch, Spectrum), **Starters**, **Sauvages** (herbes/eau), **Dresseurs** (in-place sans décalage de pointeurs).
+- **G2 GBC (`.gbc`, Or / Argent / Cristal) :**
+  - **Évolutions par échange** (dont objets tenus : Cizayox, Steelix, Roigada, Hyporoi, Porygon2), **Starters**, **Sauvages**, **Dresseurs**, cumulable avec le patch taux shiny G2.
+
+### Lot R3 — G4 & G5 NDS en Streaming (`src/core/nds/narc.ts`)
+- Parser **NitroFS FNT + FAT + NARC** via `File.slice()` (zéro chargement complet des ROMs de 128–512 Mo), ne lisant et ne réécrivant que les archives ciblées (`personal.narc`, `evo.narc`, `encdata.narc`, `trdata.narc`, `trpoke.narc` — chemins identiques dans toutes les langues).
+- **Évolutions par échange**, **Sauvages**, **Dresseurs** et **Starters** sur Platine, HGSS, Noir/Blanc et Noir 2/Blanc 2, combinés à l'export streaming `buildStreamingNdsBlob`.
+
+### Lot R4 — Mode Avancé / IronMON & Finitions
+- Randomisation avancée : **Stats de base** (mélangées / aléatoires), **Types**, **Évolutions aléatoires**, **Movesets & CTs** (biais STAB), **Légendaires fixes**, **Thème de type par Champion d'Arène** et **Rival conserve son starter**.
+- Presets supplémentaires (*Kaizo IronMON*) et compatibilité élargie ROM hacks.
+
+---
+
 ## Hors Périmètre Volontaire (Ce qu'on évite)
 - **Décryptage `.3ds`/`.cia`/`.xci`/`.nsp` côté navigateur** : hors périmètre légal et technique (clés propriétaires) ; on reste sur ROMs décryptées ou binaires extraits (`code.bin` / `exefs/main`).
+- **Randomisation RomFS 3DS (GARC 1,5–3,5 Go) et Switch (`.gfpak` / FlatBuffers 8–16 Go)** : trop lourd et fragile côté navigateur ; sur 3DS et Switch, ShinyForge reste concentré sur les patchs ExeFS légers (`code.ips`, `<BUILD_ID>.ips` / `.pchtxt`).
 - **Patchs visuels (`< 8` / `< 16` modifiés)** : exclus définitivement — ShinyForge garantit 100 % de vrais shiny légaux.
-- **Promesse « 1/1 garanti sur tous les scripts/événements »** : ne pas forcer les shiny-locks ni les événements à PID/DVs codés en dur (risque de softlock ou d'illégalité PKHeX).
+- **Sprites/palettes custom & réécriture de textes multi-langues** : écartés en v3.0 (fort risque de softlock selon la langue de la ROM).
 - **Granularité artificielle en G3/G4/G5** : en G3 (`CreateBoxMon`), G4 (`BoxPokemon_InitWith`) et G5 (`CalcPID`), un point central unique traite la majorité des sources ; ne pas multiplier des hooks fragiles là où un seul hook propre suffit.
