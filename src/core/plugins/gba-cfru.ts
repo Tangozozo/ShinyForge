@@ -23,6 +23,9 @@ export interface GbaHookPluginData {
   returnOffset: number;
   freeSpaceOffset: number;
   variant: string;
+  rBase?: number;
+  rOut?: number;
+  otIdSpOffset?: number;
 }
 
 function isLikelyCfru(ctx: GbaPluginContext): boolean {
@@ -74,6 +77,9 @@ export const gbaCfruPlugin: GbaRomPlugin<GbaHookPluginData> = {
         returnOffset: hookOffset + sigLen,
         freeSpaceOffset: ctx.freeSpaceOffset,
         variant,
+        rBase: 2,
+        rOut: variant.includes('GCC') ? 0 : 1,
+        otIdSpOffset: 0x18,
       },
     };
   },

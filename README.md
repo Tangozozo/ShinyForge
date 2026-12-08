@@ -7,13 +7,13 @@
   <img src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
   <img src="https://img.shields.io/badge/100%25_Client--Side-Zero_Backend-16181D?style=flat-square" alt="100% Client-Side" />
   <img src="https://img.shields.io/badge/Générations-G1_→_G9-E09132?style=flat-square" alt="G1 to G9" />
-  <img src="https://img.shields.io/badge/Tests-34%2F34_Passing-2EA043?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-35%2F35_Passing-2EA043?style=flat-square" alt="Tests Passing" />
   <a href="https://tangozozo.github.io/ShinyForge/"><img src="https://img.shields.io/badge/Demo-GitHub_Pages-16181D?style=flat-square" alt="Live Demo" /></a>
 </p>
 
-**ShinyForge** est une application web **100 % client-side** (TypeScript + Vite) qui modifie le taux d'apparition des Pokémon chromatiques de la **2e à la 7e génération** (GBC, GBA, NDS, 3DS) par injection d'assembleur et patch binaire en mémoire locale — **sans jamais altérer les critères de légalité** (`< 8` en G3–G5, `< 16` en G6–G7).
+**ShinyForge** est une application web **100 % client-side** (TypeScript + Vite) qui modifie le taux d'apparition des Pokémon chromatiques (**G2 → G9** : GBC, GBA, NDS, 3DS et Switch 1 *expérimental*) et propose un randomiseur / QoL (**G1 → G5**) par injection d'assembleur et patch binaire en mémoire locale — **sans jamais altérer les seuils shiny natifs** (DVs G2, `< 8` en G3–G5, `< 16` en G6–G9).
 
-> **Règle d'or :** 100 % vrais Pokémon shiny légaux uniquement (aucun patch visuel). Chaque Pokémon généré (sauvage, starter, don, fixe, œuf) respecte les règles natives de sa génération et reste compatible sauvegardes vanilla et PKHeX.
+> **Garantie exacte :** ShinyForge modifie uniquement les relances shiny selon les paramètres et versions listés (aucun patch visuel). Les résultats respectent les seuils shiny natifs de la génération ; la légalité complète d'une rencontre dépend du jeu, de la méthode de rencontre (ex. Synchro / Joli Sourire en G3 pouvant être écrasés lors d'une relance `CreateBoxMon`) et n'est garantie que pour les cas explicitement validés. Évite d'utiliser des ROMs ou patchs en jeu en ligne compétitif / GTS / HOME sans vérification préalable.
 
 ---
 

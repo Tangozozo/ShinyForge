@@ -4,6 +4,8 @@
 
 import type { AsmLine, AssembledStub } from '../asm/thumb.ts';
 import { fmtWordLE, u32le } from '../bytes.ts';
+import { IPS32_EEOF_MARKER } from '../constants.ts';
+import { normalizeHunks } from '../hunks.ts';
 import type { PatchHunk } from '../ips.ts';
 import { computeRerollPlan, type RerollPlan } from '../math.ts';
 import { extractNsoTextSegment, NSO_HEADER_SIZE, parseNsoHeader, type NsoHeader } from './nso.ts';
@@ -207,17 +209,14 @@ export function analyzeSwitchNso(nsoBytes: Uint8Array): NxAnalysis {
 
 // IPS32 encoder (`IPS32` + 4-byte BE offset + 2-byte BE size + payload + `EEOF`)
 export function encodeIps32Patch(hunks: PatchHunk[]): Uint8Array {
-  const sorted = [...hunks].sort((a, b) => a.offset - b.offset);
+  const sorted = normalizeHunks(hunks, 0xffffffff);
   const chunks: Uint8Array[] = [new Uint8Array([0x49, 0x50, 0x53, 0x33, 0x32])]; // "IPS32"
 
   for (const h of sorted) {
-    if (h.offset < 0 || h.offset > 0xffffffff) {
-      throw new Error(`Offset IPS32 invalide : 0x${h.offset.toString(16)}`);
-    }
     if (h.after.length > 0xffff) {
       throw new Error(`Hunk IPS32 trop grand (${h.after.length} > 65535 o).`);
     }
-    if (h.offset === 0x45454f46) {
+    if (h.offset === IPS32_EEOF_MARKER) {
       throw new Error('Collision offset IPS32 avec le marqueur EEOF (0x45454F46).');
     }
     const rec = new Uint8Array(6 + h.after.length);

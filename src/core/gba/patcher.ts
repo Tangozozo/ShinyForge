@@ -5,8 +5,10 @@ import {
   assembleGbaRerollStub,
   encodeThumbLongJump,
   type AssembledStub,
+  type GbaStubRegisters,
 } from '../asm/thumb.ts';
 import { readAscii } from '../bytes.ts';
+import { GBA_STUB_MAGIC, UNBOUNDED_ROLLS } from '../constants.ts';
 import { encodeIpsPatch, type PatchHunk } from '../ips.ts';
 import { computeRerollPlan, type RerollPlan } from '../math.ts';
 import { detectGbaPlugin } from '../plugins/registry.ts';
@@ -59,6 +61,7 @@ export interface GbaAnalysis {
   freeSpaceOffset: number | null;
   alreadyPatched: boolean;
   existingExtraRolls: number | null;
+  stubRegisters?: GbaStubRegisters;
   pluginMatch: { pluginId: string; pluginName: string; summary: string } | null;
   readyToPatch: boolean;
   warnings: string[];
@@ -180,25 +183,25 @@ export function findFreeSpace(bytes: Uint8Array, neededBytes: number): number | 
 // Detect whether a ShinyForge Thumb reroll stub is already injected into this GBA ROM and read its extraRolls.
 function detectAlreadyPatchedGba(bytes: Uint8Array): { offset: number; extraRolls: number } | null {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  for (let off = 0x200; off <= bytes.length - 0x60; off += 4) {
+  for (let off = 0x200; off <= bytes.length - 0x64; off += 4) {
     if (
       bytes[off] === 0x70 &&
       bytes[off + 1] === 0xb5 &&
-      bytes[off + 2] === 0x94 &&
-      bytes[off + 3] === 0x7a &&
       bytes[off + 0x2a] === 0x08 &&
-      bytes[off + 0x2b] === 0x28 &&
-      bytes[off + 0x54] === 0x18 &&
-      bytes[off + 0x55] === 0x47
+      bytes[off + 0x2b] === 0x28
     ) {
-      return { offset: off, extraRolls: view.getUint32(off + 0x58, true) };
+      const hasMagic = off + 0x68 <= bytes.length && view.getUint32(off + 0x64, true) === GBA_STUB_MAGIC;
+      const isLegacy = bytes[off + 2] === 0x94 && bytes[off + 3] === 0x7a && bytes[off + 0x54] === 0x18 && bytes[off + 0x55] === 0x47;
+      if (hasMagic || isLegacy) {
+        return { offset: off, extraRolls: view.getUint32(off + 0x58, true) };
+      }
     }
   }
   return null;
 }
 
 function describeExistingRolls(extraRolls: number): string {
-  if (extraRolls === 0xffffffff) return '1/1 garanti';
+  if (extraRolls === UNBOUNDED_ROLLS) return '1/1 garanti';
   const rolls = extraRolls + 1;
   const prob = 1 - Math.pow(1 - 1 / 8192, rolls);
   return `~1/${(1 / prob).toFixed(1)} (${rolls} tirages PID)`;
@@ -219,7 +222,7 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
 
   // Scan Random() and free space ONCE (avoids re-scanning 32 MB ROMs across plugins + vanilla)
   const randomOffset = findRandomFunction(bytes);
-  const freeSpaceOffset = findFreeSpace(bytes, 0x64);
+  const freeSpaceOffset = findFreeSpace(bytes, 0x68);
 
   const pluginHit = detectGbaPlugin({ bytes, header, randomOffset, freeSpaceOffset });
   if (pluginHit && pluginHit.plugin.priority >= 100) {
@@ -233,6 +236,7 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
       freeSpaceOffset: d.freeSpaceOffset,
       alreadyPatched: alreadyPatched || pluginHit.detection.alreadyPatched,
       existingExtraRolls,
+      stubRegisters: { rBase: d.rBase, rOut: d.rOut, otIdSpOffset: d.otIdSpOffset },
       pluginMatch: {
         pluginId: pluginHit.detection.pluginId,
         pluginName: pluginHit.detection.pluginName,
@@ -256,6 +260,7 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
       freeSpaceOffset: d.freeSpaceOffset,
       alreadyPatched: alreadyPatched || pluginHit.detection.alreadyPatched,
       existingExtraRolls,
+      stubRegisters: { rBase: d.rBase, rOut: d.rOut, otIdSpOffset: d.otIdSpOffset },
       pluginMatch: {
         pluginId: pluginHit.detection.pluginId,
         pluginName: pluginHit.detection.pluginName,
@@ -321,7 +326,8 @@ export function patchGbaRom(
     analysis.freeSpaceOffset,
     analysis.randomOffset,
     analysis.returnOffset,
-    plan.extraRolls
+    plan.extraRolls,
+    analysis.stubRegisters
   );
   const hookBytes = encodeThumbLongJump(analysis.hookOffset, analysis.freeSpaceOffset);
 

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assembleThumbMod25 } from '../src/core/asm/thumb.ts';
 import { computeCrc32, encodeBpsPatch } from '../src/core/bps.ts';
+import { GBA_STUB_MAGIC, UNBOUNDED_ROLLS } from '../src/core/constants.ts';
+import { normalizeHunks } from '../src/core/hunks.ts';
+import { createSafeStorage } from '../src/core/storage.ts';
 import {
   isLegalShinyG2,
   isLegalShinyPid,
@@ -1785,4 +1788,73 @@ test('NDS encdata.narc (DPPl 424 B & BW 232 B) and G2 GBC wild encounter randomi
       assert.equal(G2_LEGENDARIES.has(sp), false);
     }
   }
+});
+
+test('Phase 0 P0: IPS adjacent 0x454F45/0x454F46 EOF regression, fail-closed GBA plugin, safeStorage & integer math', () => {
+  // 1. Exact IPS adjacent EOF boundary bug regression (two distinct contiguous hunks at 0x454F45 & 0x454F46)
+  const rom = new Uint8Array(0x455000).fill(0xaa);
+  const expected = new Uint8Array(rom);
+  expected[0x454f45] = 0x11;
+  expected[0x454f46] = 0x22;
+  expected[0x454f47] = 0x33;
+
+  const patch = encodeIpsPatch(
+    [
+      { offset: 0x454f45, label: 'Hunk A', before: new Uint8Array([0xaa]), after: new Uint8Array([0x11]) },
+      { offset: 0x454f46, label: 'Hunk B', before: new Uint8Array([0xaa, 0xaa]), after: new Uint8Array([0x22, 0x33]) },
+    ],
+    rom
+  );
+  const applied = applyIps(rom, patch);
+  assert.deepEqual(applied, expected);
+
+  // normalizeHunks must reject overlapping hunks
+  assert.throws(
+    () =>
+      normalizeHunks([
+        { offset: 0x10, label: 'A', before: new Uint8Array([0, 0]), after: new Uint8Array([1, 2]) },
+        { offset: 0x11, label: 'B', before: new Uint8Array([0]), after: new Uint8Array([3]) },
+      ]),
+    /Chevauchement/
+  );
+
+  // 2. Fail-closed GBA pokeemerald plugin rejects unsafe GCC register allocation (rBase = r0 clobbered by stub)
+  const badGccRom = createFixtureGbaRom();
+  const hookPos = 0x018400;
+  badGccRom.fill(0x00, hookPos, hookPos + 22);
+  // rBase = r0 (Rb=0 -> 0x7a81, 0x7ac2, 0x7b02, 0x7b42) must be rejected fail-closed
+  badGccRom.set(
+    [0x81, 0x7a, 0xc2, 0x7a, 0x12, 0x02, 0x11, 0x43, 0x02, 0x7b, 0x12, 0x04, 0x11, 0x43, 0x42, 0x7b, 0x12, 0x06, 0x11, 0x43, 0x06, 0x91],
+    hookPos
+  );
+  const badAnalysis = analyzeGbaRom(badGccRom);
+  assert.equal(badAnalysis.readyToPatch, false);
+  assert.equal(badAnalysis.pluginMatch, null);
+
+  // Valid vanilla GBA stub uses stack store `str r4, [sp, #0x28]` (0x940a, no r9) + SFv1 magic
+  const goodRom = createFixtureGbaRom();
+  const goodRes = patchGbaRom(goodRom, analyzeGbaRom(goodRom), 100);
+  const sv = new DataView(goodRes.stub.bytes.buffer, goodRes.stub.bytes.byteOffset);
+  assert.equal(sv.getUint16(0x16, true), 0x940a); // str r4, [sp, #0x28]
+  assert.equal(sv.getUint16(0x4a, true), 0x1c21); // mov r1, r4 (restores r1 = OTID)
+  assert.equal(sv.getUint32(0x64, true), GBA_STUB_MAGIC);
+  assert.equal(analyzeGbaRom(goodRes.patched).alreadyPatched, true);
+
+  // 3. safeStorage survives SecurityError on getItem/setItem and falls back to memory
+  const throwingBackend = {
+    getItem() {
+      throw new Error('SecurityError: storage denied');
+    },
+    setItem() {
+      throw new Error('SecurityError: storage denied');
+    },
+  };
+  const store = createSafeStorage(throwingBackend);
+  assert.equal(store.get('k'), null);
+  store.set('k', 'dark');
+  assert.equal(store.get('k'), 'dark');
+
+  // 4. computeRerollPlan rejects non-integer denominators and exposes UNBOUNDED_ROLLS
+  assert.throws(() => computeRerollPlan(2.5, 8192), /entier/);
+  assert.equal(computeRerollPlan(1, 8192).extraRolls, UNBOUNDED_ROLLS);
 });

@@ -6,7 +6,7 @@
    - `node ./node_modules/typescript/bin/tsc --noEmit`
    - `node ./node_modules/vite/bin/vite.js build`
 2. Mettre à jour la documentation technique (`README.md`, `docs/journal_technique.md`, `docs/audit_roadmap.md`) si l'architecture, les plateformes ou le nombre de tests ont changé.
-3. Faire automatiquement `git add -A`, `git commit` (message clair) et `git push origin main` pour déclencher le déploiement GitHub Pages.
+3. Faire `git add -A`, `git commit` (message clair) et `git push` (vers une branche de feature + PR dès que la protection de branche `main` est activée sur GitHub, ou `origin main` tant que le dépôt est en flux direct).
 
 ## Commandes Windows (PowerShell 5.1)
 - Ne pas exécuter `npm` ou `npx` directement (scripts `.ps1` bloqués par `ExecutionPolicy`).

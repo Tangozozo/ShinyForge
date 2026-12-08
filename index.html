@@ -3,11 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';"
     />
-    <title>ShinyForge — Patcher PID Pokémon (G2 → G9 · 100 % Légal)</title>
+    <title>ShinyForge — Patcher Shiny &amp; Randomiseur Pokémon (G1 → G9 · 100 % Local)</title>
   </head>
   <body>
     <div id="app">
@@ -26,7 +27,7 @@
           <span class="gen-item is-active" id="nav-g3">G3 GBA</span>
           <span class="gen-item is-active" id="nav-g45">G4–G5 NDS</span>
           <span class="gen-item is-active" id="nav-g67">G6–G7 3DS</span>
-          <span class="gen-item is-active" id="nav-g89">G8–G9 Switch</span>
+          <span class="gen-item is-active" id="nav-g89">G8–G9 Switch (exp.)</span>
         </nav>
 
         <div class="topbar-actions">
@@ -91,7 +92,7 @@
           <section id="shiny-block" class="block">
             <div class="block-head">
               <h2>Taux de shiny cible</h2>
-              <span class="hint-inline">Check vanilla <code>&lt; 8</code> intact</span>
+              <span id="shiny-threshold-hint" class="hint-inline">Seuils natifs intacts (DVs G2 · &lt; 8 G3–G5 · &lt; 16 G6–G9)</span>
             </div>
 
             <div class="presets presets-6" role="group" aria-label="Taux prédéfinis">
@@ -155,7 +156,7 @@
               <button type="button" class="preset rando-preset" id="btn-rando-custom" data-rando-preset="custom">Perso</button>
             </div>
             <p id="rando-preset-desc" class="preset-desc" aria-live="polite">
-              Aucune modification de rencontres ou d’évolutions — taux shiny uniquement (100 % légal PKHeX).
+              Aucune modification de rencontres ou d’évolutions — relances shiny conformes aux seuils natifs uniquement.
             </p>
 
             <div class="rando-seed-row">
@@ -376,11 +377,12 @@
               </p>
 
               <div class="guide-safe" role="note">
-                <strong>Zéro risque de brick · 100 % réversible</strong>
+                <strong>Zéro risque de brick · 100 % réversible · Usage hors-ligne recommandé</strong>
                 <p>
                   Le patch ne modifie ni la mémoire interne (SysNAND/emuMMC) ni ta sauvegarde. Il s’agit d’un fichier
                   de quelques dizaines d’octets appliqué en RAM par Atmosphère ou l’émulateur au lancement du jeu.
                   Pour revenir au taux d’origine, supprime simplement le fichier <code>.ips</code> ou <code>.pchtxt</code>.
+                  Par prudence, évite d’utiliser des jeux patchés en ligne compétitif, GTS ou Pokémon HOME sans vérifier ta sauvegarde.
                 </p>
               </div>
 

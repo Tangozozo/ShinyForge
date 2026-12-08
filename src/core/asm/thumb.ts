@@ -2,6 +2,8 @@
 // Uses long-jump `ldr r3, [pc]; bx r3` so free space can live anywhere in 16/32 MB ROMs,
 // and ARMv4T-safe `bl _bx_r3` -> `bx r3` veneer for real GBA hardware compatibility.
 
+import { GBA_STUB_MAGIC } from '../constants.ts';
+
 export interface AsmLine {
   offset: number;
   hex: string;
@@ -81,31 +83,52 @@ function hex32(w: number): string {
     .join(' ');
 }
 
+export interface GbaStubRegisters {
+  rBase?: number;       // gSaveBlock2 pointer register (default r2)
+  rBoxMon?: number;     // boxMon pointer register (default r7)
+  rOut?: number;        // register holding OTID on exit (default r1)
+  otIdSpOffset?: number; // caller stack offset for otId before push (default 0x18)
+}
+
 // Builds the CreateBoxMon ARMv4T Thumb hook routine:
-// Entry: r2 = gSaveBlock2Ptr, r7 = boxMon ([r7,#0] = personality), r9 = &otId (sp+0x18).
-// Re-executes the displaced playerTrainerId load, stores otId at [r9], then rerolls
-// boxMon->personality up to `extraRolls` times until vanilla ((otId^pid)_lo ^ _hi) < 8.
+// Entry: rBase = gSaveBlock2Ptr, rBoxMon = boxMon ([rBoxMon,#0] = personality).
+// Re-executes the displaced playerTrainerId load, stores otId directly at [sp, #(otIdSpOffset+16)]
+// (no r9 dependency), rerolls boxMon->personality up to `extraRolls` times until vanilla
+// ((otId^pid)_lo ^ _hi) < 8, and restores rOut = OTID before returning.
 export function assembleGbaRerollStub(
   stubRomOffset: number,
   randomRomOffset: number,
   returnRomOffset: number,
-  extraRolls: number
+  extraRolls: number,
+  regs: GbaStubRegisters = {}
 ): AssembledStub {
   if ((stubRomOffset & 3) !== 0) {
     throw new Error("L'adresse de la routine injectée doit être alignée sur 4 octets.");
   }
 
+  const rBase = regs.rBase ?? 2;
+  const rBoxMon = regs.rBoxMon ?? 7;
+  const rOut = regs.rOut ?? 1;
+  const otIdSpOffset = regs.otIdSpOffset ?? 0x18;
+  if (rBase < 0 || rBase > 7 || rBoxMon < 0 || rBoxMon > 7 || rOut < 0 || rOut > 7) {
+    throw new Error(`Contrat de registres GBA hors bornes (rBase=r${rBase}, rBoxMon=r${rBoxMon}, rOut=r${rOut}).`);
+  }
+  if ((otIdSpOffset & 3) !== 0 || otIdSpOffset < 0 || otIdSpOffset + 16 > 1020) {
+    throw new Error(`Offset pile otId GBA invalide : 0x${otIdSpOffset.toString(16)}.`);
+  }
+
   const checkOff = 0x1e;
   const doneOff = 0x48;
-  const bxR3Off = 0x54;
+  const bxR3Off = 0x56;
   const poolExtra = 0x58;
   const poolRand = 0x5c;
   const poolRet = 0x60;
+  const poolMagic = 0x64;
 
   const randomThumbAddr = ((0x08000000 + randomRomOffset) | 1) >>> 0;
   const returnThumbAddr = ((0x08000000 + returnRomOffset) | 1) >>> 0;
 
-  const out = new Uint8Array(0x64);
+  const out = new Uint8Array(0x68);
   const view = new DataView(out.buffer);
   const lines: AsmLine[] = [];
 
@@ -130,20 +153,24 @@ export function assembleGbaRerollStub(
     lines.push({ offset: stubRomOffset + rel, hex: hex32(word), mnemonic, comment });
   };
 
+  const ldrbImm = (rd: number, rb: number, imm5: number) =>
+    0x7800 | ((imm5 & 0x1f) << 6) | ((rb & 7) << 3) | (rd & 7);
+  const spStoreImm = (otIdSpOffset + 16) >> 2;
+
   emit16(0x00, 0xb570, 'push {r4-r6, lr}');
-  emit16(0x02, 0x7a94, 'ldrb r4, [r2, #0x0A]', 'playerTrainerId[0]');
-  emit16(0x04, 0x7ad0, 'ldrb r0, [r2, #0x0B]');
+  emit16(0x02, ldrbImm(4, rBase, 0x0a), `ldrb r4, [r${rBase}, #0x0A]`, 'playerTrainerId[0]');
+  emit16(0x04, ldrbImm(0, rBase, 0x0b), `ldrb r0, [r${rBase}, #0x0B]`);
   emit16(0x06, 0x0200, 'lsl r0, r0, #8');
   emit16(0x08, 0x4304, 'orr r4, r0');
-  emit16(0x0a, 0x7b10, 'ldrb r0, [r2, #0x0C]');
+  emit16(0x0a, ldrbImm(0, rBase, 0x0c), `ldrb r0, [r${rBase}, #0x0C]`);
   emit16(0x0c, 0x0400, 'lsl r0, r0, #16');
   emit16(0x0e, 0x4304, 'orr r4, r0');
-  emit16(0x10, 0x7b50, 'ldrb r0, [r2, #0x0D]');
+  emit16(0x10, ldrbImm(0, rBase, 0x0d), `ldrb r0, [r${rBase}, #0x0D]`);
   emit16(0x12, 0x0600, 'lsl r0, r0, #24');
   emit16(0x14, 0x4304, 'orr r4, r0', 'r4 = OTID joueur 32-bit');
-  emit16(0x16, 0x4648, 'mov r0, r9', 'r0 = &otId (sp+0x18)');
-  emit16(0x18, 0x6004, 'str r4, [r0, #0]', 'stocke otId');
-  emit16(0x1a, 0x683d, 'ldr r5, [r7, #0]', 'r5 = boxMon->personality');
+  emit16(0x16, 0x9400 | spStoreImm, `str r4, [sp, #0x${(otIdSpOffset + 16).toString(16)}]`, 'otId -> pile CreateBoxMon (sans r9)');
+  emit16(0x18, 0x46c0, 'nop', 'alignement boucle');
+  emit16(0x1a, 0x6805 | (rBoxMon << 3), `ldr r5, [r${rBoxMon}, #0]`, 'r5 = boxMon->personality');
   emit16(0x1c, encodeLdrPc(6, 0x1c, poolExtra), `ldr r6, =#${extraRolls}`, 'nb relances PID');
 
   emit16(0x1e, 0x1c20, 'mov r0, r4', 'check_shiny:');
@@ -152,7 +179,7 @@ export function assembleGbaRerollStub(
   emit16(0x24, 0x0400, 'lsl r0, r0, #16');
   emit16(0x26, 0x0c00, 'lsr r0, r0, #16');
   emit16(0x28, 0x4048, 'eor r0, r1', 'valeur shiny 16-bit');
-  emit16(0x2a, 0x2808, 'cmp r0, #8', 'règle légale vanilla (< 8)');
+  emit16(0x2a, 0x2808, 'cmp r0, #8', 'seuil natif G3 (< 8)');
   emit16(0x2c, encodeCondBranch(0xd3, 0x2c, doneOff), 'bcc done', 'shiny trouvé !');
   emit16(0x2e, 0x2e00, 'cmp r6, #0');
   emit16(0x30, encodeCondBranch(0xd0, 0x30, doneOff), 'beq done', 'plus de relances');
@@ -167,18 +194,19 @@ export function assembleGbaRerollStub(
   emit16(0x44, 0x4305, 'orr r5, r0', 'nouveau PID 32-bit');
   emit16(0x46, encodeUncondBranch(0x46, checkOff), 'b check_shiny');
 
-  emit16(0x48, 0x603d, 'str r5, [r7, #0]', 'done: écrit boxMon->personality');
-  emit16(0x4a, 0xbc70, 'pop {r4-r6}');
-  emit16(0x4c, 0xbc01, 'pop {r0}');
-  emit16(0x4e, 0x4686, 'mov lr, r0', 'restaure lr');
-  emit16(0x50, encodeLdrPc(3, 0x50, poolRet), `ldr r3, =0x${returnThumbAddr.toString(16)}`);
-  emit16(0x52, 0x4718, 'bx r3', 'retour dans CreateBoxMon');
-  emit16(0x54, 0x4718, 'bx r3', '_bx_r3 (veneer ARMv4T)');
-  emit16(0x56, 0x46c0, 'nop', 'alignement 4 octets');
+  emit16(0x48, 0x6005 | (rBoxMon << 3), `str r5, [r${rBoxMon}, #0]`, 'done: écrit boxMon->personality');
+  emit16(0x4a, 0x1c20 | rOut, `mov r${rOut}, r4`, `restaure r${rOut} = OTID (post-condition)`);
+  emit16(0x4c, 0xbc70, 'pop {r4-r6}');
+  emit16(0x4e, 0xbc01, 'pop {r0}');
+  emit16(0x50, 0x4686, 'mov lr, r0', 'restaure lr');
+  emit16(0x52, encodeLdrPc(3, 0x52, poolRet), `ldr r3, =0x${returnThumbAddr.toString(16)}`);
+  emit16(0x54, 0x4718, 'bx r3', 'retour dans CreateBoxMon');
+  emit16(0x56, 0x4718, 'bx r3', '_bx_r3 (veneer ARMv4T)');
 
   emit32(poolExtra, extraRolls >>> 0, `.word 0x${(extraRolls >>> 0).toString(16)}`, `${extraRolls} relances`);
   emit32(poolRand, randomThumbAddr, `.word 0x${randomThumbAddr.toString(16)}`, 'Random() | 1');
   emit32(poolRet, returnThumbAddr, `.word 0x${returnThumbAddr.toString(16)}`, 'retour CreateBoxMon | 1');
+  emit32(poolMagic, GBA_STUB_MAGIC, `.word 0x${GBA_STUB_MAGIC.toString(16)}`, 'Signature ShinyForge SFv1');
 
   return { bytes: out, lines };
 }

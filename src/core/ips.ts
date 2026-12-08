@@ -1,5 +1,8 @@
 // Standard IPS patch encoder (header "PATCH", 24-bit BE offset, 16-bit BE size, "EOF").
 
+import { IPS_EOF_MARKER, IPS_MAX_OFFSET } from './constants.ts';
+import { normalizeHunks } from './hunks.ts';
+
 export interface PatchHunk {
   offset: number;
   label: string;
@@ -7,16 +10,15 @@ export interface PatchHunk {
   after: Uint8Array;
 }
 
-const EOF_MARKER = 0x454f46; // "EOF" — must not appear as a 3-byte IPS record offset
-
 export function encodeIpsPatch(hunks: PatchHunk[], originalRom: Uint8Array): Uint8Array {
+  const normalized = normalizeHunks(hunks);
   const chunks: Uint8Array[] = [new Uint8Array([0x50, 0x41, 0x54, 0x43, 0x48])]; // "PATCH"
 
-  for (const hunk of hunks) {
+  for (const hunk of normalized) {
     const off = hunk.offset;
     const data = hunk.after;
 
-    if (off < 0 || off + data.length > 0xffffff) {
+    if (off < 0 || off + data.length > IPS_MAX_OFFSET) {
       throw new Error(`Offset 0x${off.toString(16)} (${data.length} o) dépasse la limite 16 Mo du format IPS.`);
     }
 
@@ -27,7 +29,7 @@ export function encodeIpsPatch(hunks: PatchHunk[], originalRom: Uint8Array): Uin
       let maxChunk = 0xffff;
       let prependByte: number | null = null;
 
-      if (recOff === EOF_MARKER && recOff > 0) {
+      if (recOff === IPS_EOF_MARKER && recOff > 0) {
         recOff -= 1;
         prependByte = pos > 0 ? data[pos - 1] : (originalRom[recOff] ?? 0);
         maxChunk = 0xfffe;

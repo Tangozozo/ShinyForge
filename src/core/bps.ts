@@ -1,6 +1,7 @@
 // Beat Patch System (BPS v1) binary patch encoder — removes the 16 MB IPS offset limit.
 // Essential for 32 MB GBA ROM hacks (CFRU/Unbound) and Nintendo DS ROMs.
 
+import { normalizeHunks } from './hunks.ts';
 import type { PatchHunk } from './ips.ts';
 
 // Standard IEEE 802.3 CRC-32 table (polynomial 0xEDB88320)
@@ -51,7 +52,7 @@ export function encodeBpsFromHunks(
   targetCrc32: number,
   hunks: PatchHunk[]
 ): Uint8Array {
-  const sorted = [...hunks].sort((a, b) => a.offset - b.offset);
+  const sorted = normalizeHunks(hunks, sourceSize);
   const out: number[] = [0x42, 0x50, 0x53, 0x31]; // "BPS1"
 
   encodeVli(sourceSize, out);
@@ -60,12 +61,6 @@ export function encodeBpsFromHunks(
 
   let cursor = 0;
   for (const h of sorted) {
-    if (h.offset < cursor) {
-      throw new Error(`Chevauchement de hunks BPS à 0x${h.offset.toString(16)} (< 0x${cursor.toString(16)}).`);
-    }
-    if (h.offset + h.after.length > sourceSize) {
-      throw new Error(`Hunk BPS hors limites à 0x${h.offset.toString(16)}.`);
-    }
     const unchanged = h.offset - cursor;
     if (unchanged > 0) {
       // Action 0: SourceRead (length - 1) << 2 | 0

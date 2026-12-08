@@ -26,7 +26,9 @@ import {
 import { analyzeGbaRom, patchGbaRom, type GbaAnalysis } from './core/gba/patcher.ts';
 import { analyzeGbcRom, patchGbcRom, type GbcAnalysis } from './core/gbc/patcher.ts';
 import { encodeIpsPatch, type PatchHunk } from './core/ips.ts';
+import { normalizeHunks } from './core/hunks.ts';
 import { computeRerollPlan } from './core/math.ts';
+import { safeStorage } from './core/storage.ts';
 import { loadNdsOverlayTableFromSlices } from './core/nds/overlays.ts';
 import {
   analyzeNdsArm9,
@@ -97,6 +99,7 @@ const rollCountEl = $<HTMLElement>('roll-count');
 const actualPctEl = $<HTMLElement>('actual-pct');
 const denomInput = $<HTMLInputElement>('denom-input');
 const rateNote = $<HTMLParagraphElement>('rate-note');
+const shinyThresholdHint = $<HTMLSpanElement>('shiny-threshold-hint');
 const sourceToggles = $<HTMLDivElement>('source-toggles');
 const srcWildLabel = $<HTMLSpanElement>('src-wild-label');
 const srcStaticWrap = $<HTMLLabelElement>('src-static-wrap');
@@ -285,13 +288,10 @@ function triggerDownloadBlob(blob: Blob, filename: string) {
 
 // Assemble a patched NDS Blob via File.slice() without copying 512 MB into RAM
 function buildStreamingNdsBlob(file: File, hunks: PatchHunk[]): Blob {
-  const sorted = [...hunks].sort((a, b) => a.offset - b.offset);
+  const sorted = normalizeHunks(hunks, file.size);
   const parts: BlobPart[] = [];
   let cursor = 0;
   for (const h of sorted) {
-    if (h.offset < cursor) {
-      throw new Error(`Chevauchement de hunks NDS à 0x${h.offset.toString(16)} (< 0x${cursor.toString(16)}).`);
-    }
     if (h.offset > cursor) parts.push(file.slice(cursor, h.offset));
     parts.push(h.after.buffer.slice(h.after.byteOffset, h.after.byteOffset + h.after.byteLength) as ArrayBuffer);
     cursor = h.offset + h.after.length;
@@ -455,7 +455,20 @@ function updateRatePreview() {
       clamped === 1 ? '100 %' : `${(prob * 100).toFixed(3).replace('.', ',')} %`;
   }
 
-  localStorage.setItem('shinyforge-denom', String(clamped));
+  safeStorage.set('shinyforge-denom', String(clamped));
+
+  // Keep threshold hint accurate for the currently loaded generation
+  if (loadedKind === 'gbc') {
+    shinyThresholdHint.textContent = 'DVs shiny natifs G2 intacts';
+  } else if (loadedKind === 'gba' || loadedKind === 'nds') {
+    shinyThresholdHint.textContent = 'Seuil natif < 8 intact (G3–G5)';
+  } else if (loadedKind === 'ctr') {
+    shinyThresholdHint.textContent = 'Seuil natif < 16 intact (G6–G7)';
+  } else if (loadedKind === 'nx') {
+    shinyThresholdHint.textContent = 'Seuil natif < 16 · Expérimental (Switch)';
+  } else {
+    shinyThresholdHint.textContent = 'Seuils natifs intacts (DVs G2 · < 8 G3–G5 · < 16 G6–G9)';
+  }
 
   const notes: string[] = [];
   if (clamped === 1) {
@@ -465,11 +478,14 @@ function updateRatePreview() {
         : 'Mode 1/1 : peut induire un léger temps de calcul (~0,2 s sur GBA) lors des rencontres.'
     );
   }
+  if (loadedKind === 'gba' && gbaAnalysis?.readyToPatch) {
+    notes.push('GBA : le hook CreateBoxMon préserve le seuil < 8 et la corrélation Méthode 1 ; Synchro / Joli Sourire peuvent être écrasés lors d’une relance.');
+  }
   if (loadedKind === 'ctr' && ctrAnalysis) {
     notes.push('3DS : assure-toi que le code.bin correspond à la version installée du jeu (v1.0 vs mise à jour v1.1–v1.5).');
   }
   if (loadedKind === 'nx' && nxAnalysis) {
-    notes.push('Switch 1 : assure-toi que le fichier exefs/main correspond exactement à la mise à jour installée (Build ID).');
+    notes.push('Switch 1 (expérimental — calibrage en attente sur dumps réels) : vérifie que exefs/main correspond exactement au Build ID de ta mise à jour.');
   }
   rateNote.textContent = notes.join(' ');
   rateNote.classList.toggle('hidden', notes.length === 0);
@@ -1134,10 +1150,10 @@ function applyTheme(dark: boolean) {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   btnTheme.textContent = dark ? 'Fond clair' : 'Fond noir';
   btnTheme.setAttribute('aria-pressed', String(dark));
-  localStorage.setItem('shinyforge-theme', dark ? 'dark' : 'light');
+  safeStorage.set('shinyforge-theme', dark ? 'dark' : 'light');
 }
 
-applyTheme(localStorage.getItem('shinyforge-theme') === 'dark');
+applyTheme(safeStorage.get('shinyforge-theme') === 'dark');
 
 btnTheme.addEventListener('click', () => {
   applyTheme(document.documentElement.dataset.theme !== 'dark');
@@ -1409,7 +1425,7 @@ btnExportIps.addEventListener('click', () => {
   }
 });
 
-const savedDenom = Number(localStorage.getItem('shinyforge-denom'));
+const savedDenom = Number(safeStorage.get('shinyforge-denom'));
 if (Number.isFinite(savedDenom) && savedDenom >= 1 && savedDenom <= 8192) {
   denomInput.value = String(Math.round(savedDenom));
 }

@@ -1,5 +1,7 @@
 // Exact probability math for legal PID reroll loops (zero visual threshold hacks).
 
+import { UNBOUNDED_ROLLS } from './constants.ts';
+
 export interface RerollPlan {
   targetDenominator: number;
   baseDenominator: number;
@@ -14,19 +16,23 @@ export function computeRerollPlan(
   targetDenominator: number,
   baseDenominator: 8192 | 4096 = 8192
 ): RerollPlan {
-  if (!Number.isFinite(targetDenominator) || targetDenominator < 1 || targetDenominator > baseDenominator) {
+  if (
+    !Number.isInteger(targetDenominator) ||
+    targetDenominator < 1 ||
+    targetDenominator > baseDenominator
+  ) {
     throw new Error(
-      `Le taux cible doit être compris entre 1/1 et 1/${baseDenominator}.`
+      `Le taux cible doit être un entier compris entre 1/1 et 1/${baseDenominator}.`
     );
   }
 
-  // 1/1 = shiny garanti légal (relance jusqu'à obtenir un PID valide < 8)
+  // 1/1 = shiny garanti légal (relance jusqu'à obtenir un PID valide < 8 ou < 16)
   if (targetDenominator === 1) {
     return {
       targetDenominator: 1,
       baseDenominator,
-      totalRolls: 0xffffffff,
-      extraRolls: 0xffffffff,
+      totalRolls: UNBOUNDED_ROLLS,
+      extraRolls: UNBOUNDED_ROLLS,
       actualProbability: 1,
       actualDenominator: 1,
       percent: 100,
