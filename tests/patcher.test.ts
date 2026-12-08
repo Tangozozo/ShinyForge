@@ -1600,3 +1600,43 @@ test('Lot R3 Randomizer (NDS G4/G5): NitroFS FNT/FAT/NARC streaming patches evo,
   const tpAfter = new DataView(tpHunk.after.buffer, tpHunk.after.byteOffset + tpSubOff);
   assert.equal(tpAfter.getUint16(2, true), 24);
 });
+
+test('Lot R4 IronMON: preserves exact BST when shuffling base stats, avoids ??? type, randomizes evolutions', () => {
+  assert.equal(matchRandomizerPreset({ seed: 'IRON', ...RANDOMIZER_PRESETS.ironmon }), 'ironmon');
+
+  const rom = createFixtureGbaRom();
+  rom.fill(0x00, 0x20000, 0x2c000);
+  const bsOff = 0x20000;
+  for (let sp = 1; sp <= 411; sp++) {
+    if (!isValidGen3Species(sp)) continue;
+    rom.set([40, 50, 60, 70, 80, 90, 0, 0, 45, 64], bsOff + sp * 28);
+  }
+  rom.set([0x2d, 0x31, 0x31, 0x2d, 0x41, 0x41, 0x0c, 0x03, 0x2d, 0x40], bsOff + 1 * 28);
+  rom.set([0x3c, 0x3e, 0x3f, 0x3c, 0x50, 0x50, 0x0c, 0x03, 0x2d, 0x8d], bsOff + 2 * 28);
+
+  const evoOff = 0x24000;
+  rom.set([0x04, 0x00, 0x10, 0x00, 0x02, 0x00, 0x00, 0x00], evoOff + 1 * 40);
+  rom.set([0x04, 0x00, 0x20, 0x00, 0x03, 0x00, 0x00, 0x00], evoOff + 2 * 40);
+
+  const tables = scanGbaRandomizerTables(rom, 'BPEF');
+  const res = applyGbaRandomizer(rom, tables, { ...RANDOMIZER_PRESETS.ironmon, seed: 'KAIZO-99' });
+
+  // Bulbasaur BST (45+49+49+45+65+65 = 318) must be strictly preserved after shuffling
+  const o1 = bsOff + 1 * 28;
+  const newBst =
+    res.patched[o1] + res.patched[o1 + 1] + res.patched[o1 + 2] +
+    res.patched[o1 + 3] + res.patched[o1 + 4] + res.patched[o1 + 5];
+  assert.equal(newBst, 318);
+  assert.equal(res.summary.statsShuffled, 386);
+  assert.equal(res.summary.typesRandomized, 386);
+  assert.equal(res.summary.evosRandomized, 2);
+
+  // Never emit TYPE_MYSTERY (9) in Gen 3
+  for (let sp = 1; sp <= 411; sp++) {
+    if (!isValidGen3Species(sp)) continue;
+    assert.notEqual(res.patched[bsOff + sp * 28 + 6], 9);
+    assert.notEqual(res.patched[bsOff + sp * 28 + 7], 9);
+  }
+  const evoTarget = new DataView(res.patched.buffer).getUint16(evoOff + 1 * 40 + 4, true);
+  assert.ok(isValidGen3Species(evoTarget));
+});

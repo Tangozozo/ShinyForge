@@ -103,6 +103,8 @@ const NDS_NARC_MAP: Record<string, NdsNarcPaths> = {
 };
 
 const NDS_BANNED_ABILITIES = new Set([25, 54, 112, 129]); // Wonder Guard, Truant, Slow Start, Defeatist
+const G4_VALID_TYPES: readonly number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17];
+const G5_VALID_TYPES: readonly number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 
 export interface NdsRandomizerIndex {
   paths: NdsNarcPaths;
@@ -114,7 +116,10 @@ export interface NdsRandomizerIndex {
 
 export interface NdsRandomizerSummary {
   tradeEvosFixed: number;
+  evosRandomized: number;
   catchRatesRaised: number;
+  statsShuffled: number;
+  typesRandomized: number;
   abilitiesChanged: number;
   trainerMonsChanged: number;
 }
@@ -153,7 +158,10 @@ export async function applyNdsRandomizerFromSlices(
   const hunks: PatchHunk[] = [];
   const summary: NdsRandomizerSummary = {
     tradeEvosFixed: 0,
+    evosRandomized: 0,
     catchRatesRaised: 0,
+    statsShuffled: 0,
+    typesRandomized: 0,
     abilitiesChanged: 0,
     trainerMonsChanged: 0,
   };
@@ -165,8 +173,8 @@ export async function applyNdsRandomizerFromSlices(
   const rng = new SeededRng(config.seed);
   const { paths } = index;
 
-  // 1. Remove impossible / trade evolutions inside evo.narc (7 × 6-byte slots per species)
-  if (config.removeTradeEvos && index.evo) {
+  // 1. evo.narc: trade-evo QoL & optional random evolution targets
+  if ((config.removeTradeEvos || config.randomizeEvolutions) && index.evo) {
     const narc = await readNitroNarc(index.evo, readSlice);
     const patched = new Uint8Array(narc.bytes);
     const view = new DataView(patched.buffer);
@@ -176,40 +184,56 @@ export async function applyNdsRandomizerFromSlices(
       for (let s = 0; s < slots; s++) {
         const off = sub.offset + s * 6;
         const method = view.getUint16(off, true);
-        if (method === 5) {
-          // EVO_TRADE -> EVO_LEVEL (4), level 37
-          view.setUint16(off, 4, true);
-          view.setUint16(off + 2, 37, true);
-          summary.tradeEvosFixed++;
-        } else if (method === 6) {
-          // EVO_TRADE_ITEM -> EVO_LEVEL (4), level 35
-          view.setUint16(off, 4, true);
-          view.setUint16(off + 2, 35, true);
-          summary.tradeEvosFixed++;
-        } else if (method === 15) {
-          // EVO_BEAUTY (Feebas) -> EVO_FRIENDSHIP (1)
-          view.setUint16(off, 1, true);
-          view.setUint16(off + 2, 0, true);
-          summary.tradeEvosFixed++;
+        if (config.removeTradeEvos) {
+          if (method === 5) {
+            view.setUint16(off, 4, true);
+            view.setUint16(off + 2, 37, true);
+            summary.tradeEvosFixed++;
+          } else if (method === 6) {
+            view.setUint16(off, 4, true);
+            view.setUint16(off + 2, 35, true);
+            summary.tradeEvosFixed++;
+          } else if (method === 15) {
+            view.setUint16(off, 1, true);
+            view.setUint16(off + 2, 0, true);
+            summary.tradeEvosFixed++;
+          }
+        }
+        if (config.randomizeEvolutions && method !== 0) {
+          const origTarget = view.getUint16(off + 4, true);
+          if (origTarget >= 1 && origTarget <= paths.maxSpecies) {
+            let nextTarget = 1 + rng.nextInt(paths.maxSpecies);
+            if (nextTarget === sub.index) nextTarget = 1 + rng.nextInt(paths.maxSpecies);
+            view.setUint16(off + 4, nextTarget, true);
+            summary.evosRandomized++;
+          }
         }
       }
     }
 
-    if (summary.tradeEvosFixed > 0) {
+    if (summary.tradeEvosFixed > 0 || summary.evosRandomized > 0) {
       hunks.push({
         offset: index.evo.romOffset,
-        label: `NARC evo : ${summary.tradeEvosFixed} évolution(s) échange/beauté converties`,
+        label: `NARC evo (${summary.tradeEvosFixed} QoL échange, ${summary.evosRandomized} aléatoires)`,
         before: narc.bytes.slice(0, Math.min(16, narc.bytes.length)),
         after: patched,
       });
     }
   }
 
-  // 2. Personal NARC: minimum catch rate & randomized abilities (+ read BSTs for similar-bst trainers)
+  // 2. Personal NARC: catch rate, shuffled base stats (BST preserved), random types & abilities
   const bstMap = new Map<number, number>();
-  if (index.personal && (config.minCatchRate > 0 || config.randomizeAbilities || config.trainers === 'similar-bst')) {
+  if (
+    index.personal &&
+    (config.minCatchRate > 0 ||
+      config.randomizeAbilities ||
+      config.shuffleBaseStats ||
+      config.randomizeTypes ||
+      config.trainers === 'similar-bst')
+  ) {
     const narc = await readNitroNarc(index.personal, readSlice);
     const patched = new Uint8Array(narc.bytes);
+    const validTypes = paths.gen === 4 ? G4_VALID_TYPES : G5_VALID_TYPES;
     const abilityPool: number[] = [];
     for (let a = 1; a <= paths.maxAbility; a++) {
       if (!config.banBrokenAbilities || !NDS_BANNED_ABILITIES.has(a)) abilityPool.push(a);
@@ -222,6 +246,28 @@ export async function applyNdsRandomizerFromSlices(
       const o = sub.offset;
       bstMap.set(sp, patched[o] + patched[o + 1] + patched[o + 2] + patched[o + 3] + patched[o + 4] + patched[o + 5]);
 
+      if (config.shuffleBaseStats) {
+        const stats = [patched[o], patched[o + 1], patched[o + 2], patched[o + 3], patched[o + 4], patched[o + 5]];
+        for (let i = stats.length - 1; i > 0; i--) {
+          const j = rng.nextInt(i + 1);
+          [stats[i], stats[j]] = [stats[j], stats[i]];
+        }
+        for (let i = 0; i < 6; i++) patched[o + i] = stats[i];
+        summary.statsShuffled++;
+      }
+      if (config.randomizeTypes) {
+        const t1 = rng.pick(validTypes);
+        const dual = rng.nextInt(100) < 45;
+        let t2 = t1;
+        if (dual) {
+          do {
+            t2 = rng.pick(validTypes);
+          } while (t2 === t1);
+        }
+        patched[o + 6] = t1;
+        patched[o + 7] = t2;
+        summary.typesRandomized++;
+      }
       if (config.minCatchRate > 0 && patched[o + 8] < config.minCatchRate) {
         patched[o + 8] = Math.min(255, config.minCatchRate);
         summary.catchRatesRaised++;
@@ -241,10 +287,15 @@ export async function applyNdsRandomizerFromSlices(
       }
     }
 
-    if (summary.catchRatesRaised > 0 || summary.abilitiesChanged > 0) {
+    if (
+      summary.catchRatesRaised > 0 ||
+      summary.abilitiesChanged > 0 ||
+      summary.statsShuffled > 0 ||
+      summary.typesRandomized > 0
+    ) {
       hunks.push({
         offset: index.personal.romOffset,
-        label: `NARC personal (${summary.abilitiesChanged} talents, ${summary.catchRatesRaised} taux capture)`,
+        label: `NARC personal (${summary.statsShuffled} stats, ${summary.typesRandomized} types, ${summary.abilitiesChanged} talents)`,
         before: narc.bytes.slice(0, Math.min(16, narc.bytes.length)),
         after: patched,
       });
@@ -321,6 +372,9 @@ export async function applyNdsRandomizerFromSlices(
     `Seed      : ${config.seed}`,
     `Preset    : ${preset}`,
     `Évolutions échange/beauté converties : ${summary.tradeEvosFixed}`,
+    `Évolutions randomisées               : ${summary.evosRandomized}`,
+    `Stats de base mélangées (BST intact) : ${summary.statsShuffled}`,
+    `Types randomisés                     : ${summary.typesRandomized}`,
     `Taux capture min. relevés            : ${summary.catchRatesRaised}`,
     `Talents randomisés                   : ${summary.abilitiesChanged}`,
     `Pokémon de dresseurs modifiés        : ${summary.trainerMonsChanged} (boost niv. +${config.trainerLevelBoostPct} %)`,

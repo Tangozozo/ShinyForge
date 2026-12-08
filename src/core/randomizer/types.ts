@@ -1,6 +1,6 @@
 // Shared Randomizer & QoL configuration types and 1-click presets (v3.0).
 
-export type RandomizerPresetId = 'off' | 'qol' | 'nuzlocke' | 'chaos' | 'custom';
+export type RandomizerPresetId = 'off' | 'qol' | 'nuzlocke' | 'chaos' | 'ironmon' | 'custom';
 
 export type WildMode = 'off' | 'random' | 'similar-bst';
 export type TrainerMode = 'off' | 'random' | 'similar-bst';
@@ -17,6 +17,9 @@ export interface RandomizerConfig {
   trainerLevelBoostPct: number; // 0, 10, 20...
   randomizeAbilities: boolean;
   banBrokenAbilities: boolean; // Excludes Wonder Guard (25) & Truant (54)
+  shuffleBaseStats: boolean;   // Shuffles the 6 base stats while preserving total BST
+  randomizeTypes: boolean;     // Randomizes Type 1 (and optional Type 2)
+  randomizeEvolutions: boolean; // Randomizes evolution target species
 }
 
 export const RANDOMIZER_PRESETS: Record<Exclude<RandomizerPresetId, 'custom'>, Omit<RandomizerConfig, 'seed'>> = {
@@ -30,6 +33,9 @@ export const RANDOMIZER_PRESETS: Record<Exclude<RandomizerPresetId, 'custom'>, O
     trainerLevelBoostPct: 0,
     randomizeAbilities: false,
     banBrokenAbilities: true,
+    shuffleBaseStats: false,
+    randomizeTypes: false,
+    randomizeEvolutions: false,
   },
   qol: {
     removeTradeEvos: true,
@@ -41,6 +47,9 @@ export const RANDOMIZER_PRESETS: Record<Exclude<RandomizerPresetId, 'custom'>, O
     trainerLevelBoostPct: 0,
     randomizeAbilities: false,
     banBrokenAbilities: true,
+    shuffleBaseStats: false,
+    randomizeTypes: false,
+    randomizeEvolutions: false,
   },
   nuzlocke: {
     removeTradeEvos: true,
@@ -52,6 +61,9 @@ export const RANDOMIZER_PRESETS: Record<Exclude<RandomizerPresetId, 'custom'>, O
     trainerLevelBoostPct: 10,
     randomizeAbilities: false,
     banBrokenAbilities: true,
+    shuffleBaseStats: false,
+    randomizeTypes: false,
+    randomizeEvolutions: false,
   },
   chaos: {
     removeTradeEvos: true,
@@ -63,6 +75,23 @@ export const RANDOMIZER_PRESETS: Record<Exclude<RandomizerPresetId, 'custom'>, O
     trainerLevelBoostPct: 15,
     randomizeAbilities: true,
     banBrokenAbilities: true,
+    shuffleBaseStats: false,
+    randomizeTypes: false,
+    randomizeEvolutions: false,
+  },
+  ironmon: {
+    removeTradeEvos: true,
+    minCatchRate: 45,
+    starters: 'random',
+    wilds: 'random',
+    noLegendariesInWilds: false,
+    trainers: 'random',
+    trainerLevelBoostPct: 20,
+    randomizeAbilities: true,
+    banBrokenAbilities: true,
+    shuffleBaseStats: true,
+    randomizeTypes: true,
+    randomizeEvolutions: true,
   },
 };
 
@@ -74,12 +103,15 @@ export function isRandomizerActive(cfg: RandomizerConfig): boolean {
     cfg.wilds !== 'off' ||
     cfg.trainers !== 'off' ||
     cfg.trainerLevelBoostPct > 0 ||
-    cfg.randomizeAbilities
+    cfg.randomizeAbilities ||
+    cfg.shuffleBaseStats ||
+    cfg.randomizeTypes ||
+    cfg.randomizeEvolutions
   );
 }
 
 export function matchRandomizerPreset(cfg: RandomizerConfig): RandomizerPresetId {
-  for (const id of ['off', 'qol', 'nuzlocke', 'chaos'] as const) {
+  for (const id of ['off', 'qol', 'nuzlocke', 'chaos', 'ironmon'] as const) {
     const p = RANDOMIZER_PRESETS[id];
     if (
       cfg.removeTradeEvos === p.removeTradeEvos &&
@@ -90,7 +122,10 @@ export function matchRandomizerPreset(cfg: RandomizerConfig): RandomizerPresetId
       cfg.trainers === p.trainers &&
       cfg.trainerLevelBoostPct === p.trainerLevelBoostPct &&
       cfg.randomizeAbilities === p.randomizeAbilities &&
-      cfg.banBrokenAbilities === p.banBrokenAbilities
+      cfg.banBrokenAbilities === p.banBrokenAbilities &&
+      cfg.shuffleBaseStats === p.shuffleBaseStats &&
+      cfg.randomizeTypes === p.randomizeTypes &&
+      cfg.randomizeEvolutions === p.randomizeEvolutions
     ) {
       return id;
     }

@@ -57,9 +57,14 @@ export interface GbRandomizerTables {
   wildBlockOffsets: number[]; // G1: 20-byte blocks (10 × [lvl, sp]), G2: 14-byte blocks (7 × [lvl, sp])
 }
 
+const G1_VALID_TYPES: readonly number[] = [0, 1, 2, 3, 4, 5, 7, 8, 20, 21, 22, 23, 24, 25, 26];
+const G2_VALID_TYPES: readonly number[] = [0, 1, 2, 3, 4, 5, 7, 8, 9, 20, 21, 22, 23, 24, 25, 26, 27];
+
 export interface GbRandomizerSummary {
   tradeEvosFixed: number;
   catchRatesRaised: number;
+  statsShuffled: number;
+  typesRandomized: number;
   wildSlotsChanged: number;
 }
 
@@ -170,6 +175,8 @@ export function applyGbRandomizer(
   const summary: GbRandomizerSummary = {
     tradeEvosFixed: 0,
     catchRatesRaised: 0,
+    statsShuffled: 0,
+    typesRandomized: 0,
     wildSlotsChanged: 0,
   };
 
@@ -195,23 +202,54 @@ export function applyGbRandomizer(
     }
   }
 
-  // 2. Minimum catch rate QoL
-  if (config.minCatchRate > 0 && tables.baseStatsOffset !== null) {
+  // 2. BaseStats: minimum catch rate, shuffled base stats (BST preserved), random types
+  if (
+    (config.minCatchRate > 0 || config.shuffleBaseStats || config.randomizeTypes) &&
+    tables.baseStatsOffset !== null
+  ) {
     const stride = tables.gen === 1 ? 28 : 32;
     const count = tables.gen === 1 ? 150 : 251;
+    const statCount = tables.gen === 1 ? 5 : 6;
+    const type1Off = tables.gen === 1 ? 6 : 7;
     const catchOff = tables.gen === 1 ? 8 : 9;
+    const validTypes = tables.gen === 1 ? G1_VALID_TYPES : G2_VALID_TYPES;
     const beforeBs = sourceBytes.slice(tables.baseStatsOffset, tables.baseStatsOffset + stride * count);
+
     for (let i = 0; i < count; i++) {
-      const o = tables.baseStatsOffset + i * stride + catchOff;
-      if (o < patched.length && patched[o] < config.minCatchRate) {
-        patched[o] = Math.min(255, config.minCatchRate);
+      const base = tables.baseStatsOffset + i * stride;
+      if (base + stride > patched.length) continue;
+      if (config.shuffleBaseStats) {
+        const stats: number[] = [];
+        for (let k = 0; k < statCount; k++) stats.push(patched[base + 1 + k]);
+        for (let k = stats.length - 1; k > 0; k--) {
+          const j = rng.nextInt(k + 1);
+          [stats[k], stats[j]] = [stats[j], stats[k]];
+        }
+        for (let k = 0; k < statCount; k++) patched[base + 1 + k] = stats[k];
+        summary.statsShuffled++;
+      }
+      if (config.randomizeTypes) {
+        const t1 = rng.pick(validTypes);
+        const dual = rng.nextInt(100) < 45;
+        let t2 = t1;
+        if (dual) {
+          do {
+            t2 = rng.pick(validTypes);
+          } while (t2 === t1);
+        }
+        patched[base + type1Off] = t1;
+        patched[base + type1Off + 1] = t2;
+        summary.typesRandomized++;
+      }
+      if (config.minCatchRate > 0 && patched[base + catchOff] < config.minCatchRate) {
+        patched[base + catchOff] = Math.min(255, config.minCatchRate);
         summary.catchRatesRaised++;
       }
     }
-    if (summary.catchRatesRaised > 0) {
+    if (summary.catchRatesRaised > 0 || summary.statsShuffled > 0 || summary.typesRandomized > 0) {
       hunks.push({
         offset: tables.baseStatsOffset,
-        label: `QoL G${tables.gen} : ${summary.catchRatesRaised} taux de capture relevés`,
+        label: `BaseStats G${tables.gen} (${summary.statsShuffled} stats, ${summary.typesRandomized} types, ${summary.catchRatesRaised} capture)`,
         before: beforeBs,
         after: patched.slice(tables.baseStatsOffset, tables.baseStatsOffset + stride * count),
       });
@@ -257,6 +295,8 @@ export function applyGbRandomizer(
     `Seed   : ${config.seed}`,
     `Preset : ${preset}`,
     `Évolutions par échange converties (Niv. 37) : ${summary.tradeEvosFixed}`,
+    `Stats de base mélangées (BST intact)        : ${summary.statsShuffled}`,
+    `Types randomisés                            : ${summary.typesRandomized}`,
     `Taux de capture relevés                     : ${summary.catchRatesRaised}`,
     `Slots sauvages randomisés                   : ${summary.wildSlotsChanged}`,
     '',

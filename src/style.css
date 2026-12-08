@@ -513,6 +513,10 @@ input:focus-visible,
   margin-bottom: 14px;
 }
 
+.presets-6 {
+  grid-template-columns: repeat(6, 1fr);
+}
+
 .preset {
   background: var(--paper);
   color: var(--ink-secondary);

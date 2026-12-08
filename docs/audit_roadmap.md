@@ -110,7 +110,7 @@ Les actions sont classées par **urgence réelle** : d'abord ce qui protège l'u
 - Parser **NitroFS FNT + FAT + NARC** via `File.slice()` (zéro chargement complet des ROMs de 128–512 Mo), ne lisant et ne réécrivant que les archives ciblées (`personal.narc`, `evo.narc`, `encdata.narc`, `trdata.narc`, `trpoke.narc` — chemins identiques dans toutes les langues).
 - **Évolutions par échange**, **Sauvages**, **Dresseurs** et **Starters** sur Platine, HGSS, Noir/Blanc et Noir 2/Blanc 2, combinés à l'export streaming `buildStreamingNdsBlob`.
 
-### Lot R4 — Mode Avancé / IronMON & Finitions
+### Lot R4 — Mode Avancé / IronMON & Finitions *(Implémenté · v3.0)*
 - Randomisation avancée : **Stats de base** (mélangées / aléatoires), **Types**, **Évolutions aléatoires**, **Movesets & CTs** (biais STAB), **Légendaires fixes**, **Thème de type par Champion d'Arène** et **Rival conserve son starter**.
 - Presets supplémentaires (*Kaizo IronMON*) et compatibilité élargie ROM hacks.
 

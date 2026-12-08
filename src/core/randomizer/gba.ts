@@ -14,6 +14,8 @@ const EVO_ENTRY_SIZE = 8;
 const EVO_STRIDE = EVO_SLOTS_PER_SPECIES * EVO_ENTRY_SIZE; // 40 bytes
 const GEN3_MAX_ABILITY = 77;
 const BANNED_ABILITIES = new Set([25, 54]); // 25 = Wonder Guard, 54 = Truant
+// Valid Gen 3 type IDs (17 types, excluding 9 = TYPE_MYSTERY "???")
+const GEN3_VALID_TYPES: readonly number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17];
 
 // Exact Gen 3 internal species IDs for legendaries / mythicals (21 species)
 const GEN3_LEGENDARIES = new Set([
@@ -60,7 +62,10 @@ export interface GbaRandomizerTables {
 
 export interface GbaRandomizerSummary {
   tradeEvosFixed: number;
+  evosRandomized: number;
   catchRatesRaised: number;
+  statsShuffled: number;
+  typesRandomized: number;
   abilitiesChanged: number;
   starters: { before: number; after: number }[];
   wildSlotsChanged: number;
@@ -293,7 +298,10 @@ export function applyGbaRandomizer(
   const patched = new Uint8Array(sourceBytes);
   const summary: GbaRandomizerSummary = {
     tradeEvosFixed: 0,
+    evosRandomized: 0,
     catchRatesRaised: 0,
+    statsShuffled: 0,
+    typesRandomized: 0,
     abilitiesChanged: 0,
     starters: [],
     wildSlotsChanged: 0,
@@ -309,8 +317,8 @@ export function applyGbaRandomizer(
   const bstMap = tables.baseStatsOffset !== null ? readBstMap(sourceBytes, tables.baseStatsOffset) : new Map();
   const hunks: PatchHunk[] = [];
 
-  // 1. Remove impossible / trade evolutions (QoL)
-  if (config.removeTradeEvos && tables.evolutionTableOffset !== null) {
+  // 1. Evolution table: trade-evo QoL & optional random evolution targets
+  if ((config.removeTradeEvos || config.randomizeEvolutions) && tables.evolutionTableOffset !== null) {
     const evoStart = tables.evolutionTableOffset;
     const evoLen = GEN3_SPECIES_COUNT * EVO_STRIDE;
     const beforeEvo = sourceBytes.slice(evoStart, evoStart + evoLen);
@@ -320,36 +328,50 @@ export function applyGbaRandomizer(
       for (let s = 0; s < EVO_SLOTS_PER_SPECIES; s++) {
         const entryOff = base + s * EVO_ENTRY_SIZE;
         const method = view.getUint16(entryOff, true);
-        if (method === 5) {
-          // EVO_TRADE -> EVO_LEVEL (4), level 37
-          view.setUint16(entryOff, 4, true);
-          view.setUint16(entryOff + 2, 37, true);
-          summary.tradeEvosFixed++;
-        } else if (method === 6) {
-          // EVO_TRADE_ITEM -> EVO_LEVEL (4), level 35
-          view.setUint16(entryOff, 4, true);
-          view.setUint16(entryOff + 2, 35, true);
-          summary.tradeEvosFixed++;
-        } else if (method === 15) {
-          // EVO_BEAUTY (Feebas) -> EVO_FRIENDSHIP (1)
-          view.setUint16(entryOff, 1, true);
-          view.setUint16(entryOff + 2, 0, true);
-          summary.tradeEvosFixed++;
+        if (config.removeTradeEvos) {
+          if (method === 5) {
+            view.setUint16(entryOff, 4, true);
+            view.setUint16(entryOff + 2, 37, true);
+            summary.tradeEvosFixed++;
+          } else if (method === 6) {
+            view.setUint16(entryOff, 4, true);
+            view.setUint16(entryOff + 2, 35, true);
+            summary.tradeEvosFixed++;
+          } else if (method === 15) {
+            view.setUint16(entryOff, 1, true);
+            view.setUint16(entryOff + 2, 0, true);
+            summary.tradeEvosFixed++;
+          }
+        }
+        if (config.randomizeEvolutions && method !== 0) {
+          const origTarget = view.getUint16(entryOff + 4, true);
+          if (isValidGen3Species(origTarget)) {
+            let nextTarget = rng.pick(GEN3_VALID_SPECIES);
+            if (nextTarget === sp) nextTarget = rng.pick(GEN3_VALID_SPECIES);
+            view.setUint16(entryOff + 4, nextTarget, true);
+            summary.evosRandomized++;
+          }
         }
       }
     }
-    if (summary.tradeEvosFixed > 0) {
+    if (summary.tradeEvosFixed > 0 || summary.evosRandomized > 0) {
       hunks.push({
         offset: evoStart,
-        label: `QoL : ${summary.tradeEvosFixed} évolution(s) par échange / beauté converties`,
+        label: `Évolutions (${summary.tradeEvosFixed} QoL échange, ${summary.evosRandomized} aléatoires)`,
         before: beforeEvo,
         after: patched.slice(evoStart, evoStart + evoLen),
       });
     }
   }
 
-  // 2. BaseStats: minimum catch rate & randomized abilities
-  if ((config.minCatchRate > 0 || config.randomizeAbilities) && tables.baseStatsOffset !== null) {
+  // 2. BaseStats: minimum catch rate, stat shuffling (BST preserved), random types & abilities
+  if (
+    (config.minCatchRate > 0 ||
+      config.randomizeAbilities ||
+      config.shuffleBaseStats ||
+      config.randomizeTypes) &&
+    tables.baseStatsOffset !== null
+  ) {
     const bsStart = tables.baseStatsOffset;
     const bsLen = GEN3_SPECIES_COUNT * BASE_STAT_SIZE;
     const beforeBs = sourceBytes.slice(bsStart, bsStart + bsLen);
@@ -361,6 +383,28 @@ export function applyGbaRandomizer(
     for (const sp of GEN3_VALID_SPECIES) {
       const o = bsStart + sp * BASE_STAT_SIZE;
       if (o + BASE_STAT_SIZE > patched.length) continue;
+      if (config.shuffleBaseStats) {
+        const stats = [patched[o], patched[o + 1], patched[o + 2], patched[o + 3], patched[o + 4], patched[o + 5]];
+        for (let i = stats.length - 1; i > 0; i--) {
+          const j = rng.nextInt(i + 1);
+          [stats[i], stats[j]] = [stats[j], stats[i]];
+        }
+        for (let i = 0; i < 6; i++) patched[o + i] = stats[i];
+        summary.statsShuffled++;
+      }
+      if (config.randomizeTypes) {
+        const t1 = rng.pick(GEN3_VALID_TYPES);
+        const dual = rng.nextInt(100) < 45;
+        let t2 = t1;
+        if (dual) {
+          do {
+            t2 = rng.pick(GEN3_VALID_TYPES);
+          } while (t2 === t1);
+        }
+        patched[o + 6] = t1;
+        patched[o + 7] = t2;
+        summary.typesRandomized++;
+      }
       if (config.minCatchRate > 0 && patched[o + 8] < config.minCatchRate) {
         patched[o + 8] = Math.min(255, config.minCatchRate);
         summary.catchRatesRaised++;
@@ -379,10 +423,15 @@ export function applyGbaRandomizer(
         summary.abilitiesChanged++;
       }
     }
-    if (summary.catchRatesRaised > 0 || summary.abilitiesChanged > 0) {
+    if (
+      summary.catchRatesRaised > 0 ||
+      summary.abilitiesChanged > 0 ||
+      summary.statsShuffled > 0 ||
+      summary.typesRandomized > 0
+    ) {
       hunks.push({
         offset: bsStart,
-        label: `BaseStats (${summary.abilitiesChanged} talents, ${summary.catchRatesRaised} taux capture)`,
+        label: `BaseStats (${summary.statsShuffled} stats, ${summary.typesRandomized} types, ${summary.abilitiesChanged} talents)`,
         before: beforeBs,
         after: patched.slice(bsStart, bsStart + bsLen),
       });
@@ -495,6 +544,9 @@ export function applyGbaRandomizer(
     `Seed      : ${config.seed}`,
     `Preset    : ${preset}`,
     `Évolutions échange/beauté converties : ${summary.tradeEvosFixed}`,
+    `Évolutions randomisées               : ${summary.evosRandomized}`,
+    `Stats de base mélangées (BST intact) : ${summary.statsShuffled}`,
+    `Types randomisés                     : ${summary.typesRandomized}`,
     `Taux capture min. relevés            : ${summary.catchRatesRaised}`,
     `Talents randomisés                   : ${summary.abilitiesChanged}`,
     `Slots sauvages modifiés              : ${summary.wildSlotsChanged}`,

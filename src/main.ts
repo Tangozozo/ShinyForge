@@ -113,6 +113,9 @@ const selRandoTrainers = $<HTMLSelectElement>('sel-rando-trainers');
 const numRandoBoost = $<HTMLInputElement>('num-rando-boost');
 const numRandoCatch = $<HTMLInputElement>('num-rando-catch');
 const chkRandoAbilities = $<HTMLInputElement>('chk-rando-abilities');
+const chkRandoStats = $<HTMLInputElement>('chk-rando-stats');
+const chkRandoTypes = $<HTMLInputElement>('chk-rando-types');
+const chkRandoEvos = $<HTMLInputElement>('chk-rando-evos');
 const randoSummary = $<HTMLParagraphElement>('rando-summary');
 const btnExportSpoiler = $<HTMLButtonElement>('btn-export-spoiler');
 const readyBanner = $<HTMLParagraphElement>('ready-banner');
@@ -362,6 +365,9 @@ function readRandomizerConfig(): RandomizerConfig {
     trainerLevelBoostPct: Math.max(0, Math.min(50, Math.round(Number(numRandoBoost.value) || 0))),
     randomizeAbilities: chkRandoAbilities.checked,
     banBrokenAbilities: true,
+    shuffleBaseStats: chkRandoStats.checked,
+    randomizeTypes: chkRandoTypes.checked,
+    randomizeEvolutions: chkRandoEvos.checked,
   };
 }
 
@@ -375,6 +381,9 @@ function applyRandomizerPresetToUi(presetId: Exclude<RandomizerPresetId, 'custom
   selRandoTrainers.value = p.trainers;
   numRandoBoost.value = String(p.trainerLevelBoostPct);
   chkRandoAbilities.checked = p.randomizeAbilities;
+  chkRandoStats.checked = p.shuffleBaseStats;
+  chkRandoTypes.checked = p.randomizeTypes;
+  chkRandoEvos.checked = p.randomizeEvolutions;
 }
 
 function syncRandoPresetButtons(cfg: RandomizerConfig) {
@@ -518,6 +527,9 @@ function updateRatePreview() {
         spoilerLog = rRes.spoilerLog;
         const parts: string[] = [];
         if (rRes.summary.tradeEvosFixed > 0) parts.push(`${rRes.summary.tradeEvosFixed} évo(s) échange`);
+        if (rRes.summary.evosRandomized > 0) parts.push(`${rRes.summary.evosRandomized} évos aléatoires`);
+        if (rRes.summary.statsShuffled > 0) parts.push(`${rRes.summary.statsShuffled} stats`);
+        if (rRes.summary.typesRandomized > 0) parts.push(`${rRes.summary.typesRandomized} types`);
         if (rRes.summary.starters.length > 0) parts.push(`${rRes.summary.starters.length} starters`);
         if (rRes.summary.wildSlotsChanged > 0) parts.push(`${rRes.summary.wildSlotsChanged} sauvages`);
         if (rRes.summary.trainerMonsChanged > 0) parts.push(`${rRes.summary.trainerMonsChanged} dresseurs`);
@@ -1161,6 +1173,9 @@ for (const el of [
   numRandoBoost,
   numRandoCatch,
   chkRandoAbilities,
+  chkRandoStats,
+  chkRandoTypes,
+  chkRandoEvos,
 ]) {
   el.addEventListener('change', () => updateRatePreview());
 }

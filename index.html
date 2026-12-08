@@ -124,11 +124,12 @@
               <span id="rando-scope" class="hint-inline">G1–G3 · Seed partageable</span>
             </div>
 
-            <div class="presets" role="group" aria-label="Presets Randomiseur">
+            <div class="presets presets-6" role="group" aria-label="Presets Randomiseur">
               <button type="button" class="preset rando-preset is-active" data-rando-preset="off">Off</button>
               <button type="button" class="preset rando-preset" data-rando-preset="qol">QoL</button>
               <button type="button" class="preset rando-preset" data-rando-preset="nuzlocke">Nuzlocke</button>
               <button type="button" class="preset rando-preset" data-rando-preset="chaos">Chaos</button>
+              <button type="button" class="preset rando-preset" data-rando-preset="ironmon">IronMON</button>
               <button type="button" class="preset rando-preset" id="btn-rando-custom" data-rando-preset="custom">Perso</button>
             </div>
 
@@ -175,6 +176,9 @@
                   <input id="num-rando-catch" type="number" min="0" max="255" step="5" value="0" />
                 </label>
                 <label class="rando-chk"><input type="checkbox" id="chk-rando-abilities" /> Talents aléatoires (sans Garde Mystik / Absentéisme)</label>
+                <label class="rando-chk"><input type="checkbox" id="chk-rando-stats" /> Mélanger les stats de base (BST conservé)</label>
+                <label class="rando-chk"><input type="checkbox" id="chk-rando-types" /> Types aléatoires</label>
+                <label class="rando-chk"><input type="checkbox" id="chk-rando-evos" /> Évolutions aléatoires (G3–G5)</label>
               </div>
             </details>
 

@@ -209,6 +209,11 @@ Suite de tests automatisés : **8 / 8 tests unitaires validés (`npm.cmd test`)*
 - **Patching NARC en place (zéro chargement de 512 Mo) :** les archives `evo`, `personal` et `trpoke` sont modifiées à taille constante puis réinjectées par `buildStreamingNdsBlob` en même temps que le patch ARM9 shiny (évolutions échange/beauté → niv. 35–37 / bonheur, taux capture, talents sans Garde Mystik / Absentéisme / Début Calme / Défaitiste, dresseurs + boost niveau, Spoiler Log `.txt`).
 - **Qualité :** **31 / 31 tests verts**, `tsc --noEmit` et `vite build` sans erreur.
 
+### 8.3 Lot R4 — Mode Avancé / IronMON (v3.0 complète)
+- **Preset IronMON & options avancées (G1 → G5) :** ajout du preset 1-clic **IronMON** (`Off · QoL · Nuzlocke · Chaos · IronMON · Perso`) activant le **mélange des stats de base** (Fisher-Yates via `SeededRng` en préservant exactement le BST de chaque espèce), les **types aléatoires** (listes exactes par génération, excluant `TYPE_MYSTERY = 9` en G3/G4 et les trous d'index en G1/G2) et les **évolutions aléatoires** (cibles `targetSpecies` en G3 GBA et G4–G5 `evo.narc`).
+- **Qualité finale v3.0 :** **32 / 32 tests verts** (`tests/patcher.test.ts` + `tests/smoke.test.ts`), `tsc --noEmit` strict et `vite build` (ES2022) sans erreur.
+
+
 
 
 
