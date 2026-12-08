@@ -54,6 +54,13 @@ import {
   patchSwitchNso,
 } from '../src/core/nx/patcher.ts';
 import { findAllPatterns, findPattern, parseHexPattern } from '../src/core/plugins/matcher.ts';
+import {
+  applyGbaRandomizer,
+  isValidGen3Species,
+  scanGbaRandomizerTables,
+} from '../src/core/randomizer/gba.ts';
+import { SeededRng } from '../src/core/randomizer/rng.ts';
+import { matchRandomizerPreset, RANDOMIZER_PRESETS } from '../src/core/randomizer/types.ts';
 
 function createFixtureGbaRom(): Uint8Array {
   const rom = new Uint8Array(256 * 1024);
@@ -1212,4 +1219,133 @@ test('Phase 10 PKHeX Legality: Thumb mod25 VM, Method 1 PID/IV/Nature, G5 constr
     }
   }
   assert.equal(foundSwitchShiny, true);
+});
+
+test('Lot R1 Randomizer (G3 GBA): deterministic seed, trade evos, 3-stage starters, wilds, trainers & abilities', () => {
+  // 1. PRNG determinism & preset matching
+  const rA = new SeededRng('SOULLINK-42');
+  const rB = new SeededRng('SOULLINK-42');
+  for (let i = 0; i < 10; i++) assert.equal(rA.nextU32(), rB.nextU32());
+  assert.equal(matchRandomizerPreset({ seed: 'X', ...RANDOMIZER_PRESETS.nuzlocke }), 'nuzlocke');
+
+  // 2. Build a synthetic GBA Emerald ROM with gBaseStats, gEvolutionTable, sStarterMon, gWildMonHeaders, gTrainers
+  const rom = createFixtureGbaRom();
+  rom.fill(0x00, 0x20000, 0x2c000);
+  const view = new DataView(rom.buffer);
+
+  // gBaseStats at 0x20000 (412 * 28 = 11536 bytes)
+  const bsOff = 0x20000;
+  // Populate all valid species with basic BSTs & abilities
+  for (let sp = 1; sp <= 411; sp++) {
+    if (!isValidGen3Species(sp)) continue;
+    const o = bsOff + sp * 28;
+    rom.set([50, 50, 50, 50, 50, 50, 0, 0, 30, 64], o);
+    rom[o + 22] = 65; // ability1
+    rom[o + 23] = 0;
+  }
+  // Authentic Bulbasaur (#1) and Ivysaur (#2) signatures
+  rom.set([0x2d, 0x31, 0x31, 0x2d, 0x41, 0x41, 0x0c, 0x03, 0x2d, 0x40], bsOff + 1 * 28);
+  rom.set([0x3c, 0x3e, 0x3f, 0x3c, 0x50, 0x50, 0x0c, 0x03, 0x2d, 0x8d], bsOff + 2 * 28);
+
+  // gEvolutionTable at 0x24000 (412 * 40 = 16480 bytes)
+  const evoOff = 0x24000;
+  // Bulbasaur (#1) -> Ivysaur (#2) lvl 16, Ivysaur (#2) -> Venusaur (#3) lvl 32 (3-stage!)
+  rom.set([0x04, 0x00, 0x10, 0x00, 0x02, 0x00, 0x00, 0x00], evoOff + 1 * 40);
+  rom.set([0x04, 0x00, 0x20, 0x00, 0x03, 0x00, 0x00, 0x00], evoOff + 2 * 40);
+  // Charmander (#4) -> #5 -> #6 & Squirtle (#7) -> #8 -> #9 (more 3-stage candidates)
+  rom.set([0x04, 0x00, 0x10, 0x00, 0x05, 0x00, 0x00, 0x00], evoOff + 4 * 40);
+  rom.set([0x04, 0x00, 0x24, 0x00, 0x06, 0x00, 0x00, 0x00], evoOff + 5 * 40);
+  rom.set([0x04, 0x00, 0x10, 0x00, 0x08, 0x00, 0x00, 0x00], evoOff + 7 * 40);
+  rom.set([0x04, 0x00, 0x24, 0x00, 0x09, 0x00, 0x00, 0x00], evoOff + 8 * 40);
+  // Kadabra (#64) -> Alakazam (#65) EVO_TRADE (5) & Onix (#95) -> Steelix (#208) EVO_TRADE_ITEM (6)
+  rom.set([0x05, 0x00, 0x00, 0x00, 0x41, 0x00, 0x00, 0x00], evoOff + 64 * 40);
+  rom.set([0x06, 0x00, 0xc7, 0x00, 0xd0, 0x00, 0x00, 0x00], evoOff + 95 * 40);
+
+  // sStarterMon at 0x29000: Treecko (277), Torchic (280), Mudkip (283)
+  const stOff = 0x29000;
+  rom.set([0x15, 0x01, 0x18, 0x01, 0x1b, 0x01], stOff);
+
+  // Wild encounters: 4 headers at 0x2A000 pointing to land info at 0x2A200 -> 12 slots at 0x2A300
+  const wildHdrOff = 0x2a000;
+  const wildInfoOff = 0x2a200;
+  const wildArrOff = 0x2a300;
+  view.setUint8(wildInfoOff, 20);
+  view.setUint32(wildInfoOff + 4, 0x08000000 + wildArrOff, true);
+  for (let i = 0; i < 12; i++) {
+    view.setUint8(wildArrOff + i * 4, 2);
+    view.setUint8(wildArrOff + i * 4 + 1, 5);
+    view.setUint16(wildArrOff + i * 4 + 2, 261, true); // Poochyena? Wait: use valid species 19 (Rattata)
+    view.setUint16(wildArrOff + i * 4 + 2, 19, true);
+  }
+  for (let h = 0; h < 4; h++) {
+    const o = wildHdrOff + h * 20;
+    view.setUint8(o, 0);
+    view.setUint8(o + 1, h);
+    view.setUint32(o + 4, 0x08000000 + wildInfoOff, true);
+  }
+  rom[wildHdrOff + 4 * 20] = 0xff;
+  rom[wildHdrOff + 4 * 20 + 1] = 0xff;
+
+  // Trainers: 5 entries at 0x2B000 pointing to parties at 0x2B400
+  const trOff = 0x2b000;
+  const partyBase = 0x2b400;
+  for (let t = 0; t < 5; t++) {
+    const o = trOff + t * 40;
+    const pOff = partyBase + t * 16;
+    view.setUint8(o, 0); // flags = 0 (8 bytes per mon)
+    view.setUint8(o + 32, 2); // partySize = 2
+    view.setUint32(o + 36, 0x08000000 + pOff, true);
+    for (let m = 0; m < 2; m++) {
+      view.setUint16(pOff + m * 8 + 2, 20, true); // level 20
+      view.setUint16(pOff + m * 8 + 4, 25, true); // Pikachu
+    }
+  }
+
+  const tables = scanGbaRandomizerTables(rom, 'BPEF');
+  assert.equal(tables.baseStatsOffset, bsOff);
+  assert.equal(tables.evolutionTableOffset, evoOff);
+  assert.deepEqual(tables.starterOffsets, [stOff, stOff + 2, stOff + 4]);
+  assert.equal(tables.wildHeadersOffset, wildHdrOff);
+  assert.equal(tables.trainersOffset, trOff);
+
+  const res = applyGbaRandomizer(rom, tables, {
+    ...RANDOMIZER_PRESETS.chaos,
+    seed: 'SOULLINK-42',
+    starters: 'three-stage',
+    trainerLevelBoostPct: 20,
+  });
+
+  // Trade evos fixed (Kadabra -> lvl 37, Onix -> lvl 35)
+  assert.equal(res.summary.tradeEvosFixed, 2);
+  const pv = new DataView(res.patched.buffer);
+  assert.equal(pv.getUint16(evoOff + 64 * 40, true), 4);
+  assert.equal(pv.getUint16(evoOff + 64 * 40 + 2, true), 37);
+  assert.equal(pv.getUint16(evoOff + 95 * 40, true), 4);
+  assert.equal(pv.getUint16(evoOff + 95 * 40 + 2, true), 35);
+
+  // Starters chosen exclusively from 3-stage pool {1, 4, 7}
+  assert.equal(res.summary.starters.length, 3);
+  for (const s of res.summary.starters) assert.ok([1, 4, 7].includes(s.after));
+
+  // Wilds randomized to valid Gen 3 species
+  assert.equal(res.summary.wildSlotsChanged, 12);
+  for (let i = 0; i < 12; i++) assert.ok(isValidGen3Species(pv.getUint16(wildArrOff + i * 4 + 2, true)));
+
+  // Trainers boosted +20% (20 -> 24) and randomized
+  assert.equal(res.summary.trainerMonsChanged, 10);
+  assert.equal(pv.getUint16(partyBase + 2, true), 24);
+
+  // Wonder Guard (25) & Truant (54) banned in abilities
+  for (let sp = 1; sp <= 411; sp++) {
+    if (!isValidGen3Species(sp)) continue;
+    const ab1 = res.patched[bsOff + sp * 28 + 22];
+    assert.ok(ab1 !== 25 && ab1 !== 54, `Talent banni ${ab1} trouvé sur espèce #${sp}`);
+  }
+
+  // Spoiler Log generated & composable with legal shiny patch
+  assert.match(res.spoilerLog, /SOULLINK-42/);
+  const shinyAnalysis = analyzeGbaRom(res.patched);
+  assert.equal(shinyAnalysis.readyToPatch, true);
+  const combined = patchGbaRom(res.patched, shinyAnalysis, 100);
+  assert.ok(combined.ipsPatch !== null);
 });

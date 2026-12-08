@@ -25,7 +25,7 @@ import {
 } from './core/diagnostic.ts';
 import { analyzeGbaRom, patchGbaRom, type GbaAnalysis } from './core/gba/patcher.ts';
 import { analyzeGbcRom, patchGbcRom, type GbcAnalysis } from './core/gbc/patcher.ts';
-import type { PatchHunk } from './core/ips.ts';
+import { encodeIpsPatch, type PatchHunk } from './core/ips.ts';
 import { computeRerollPlan } from './core/math.ts';
 import { loadNdsOverlayTableFromSlices } from './core/nds/overlays.ts';
 import {
@@ -36,6 +36,22 @@ import {
 } from './core/nds/patcher.ts';
 import { isNsoBuffer, MAX_NSO_FILE_BYTES } from './core/nx/nso.ts';
 import { analyzeSwitchNso, patchSwitchNso, type NxAnalysis } from './core/nx/patcher.ts';
+import {
+  applyGbaRandomizer,
+  scanGbaRandomizerTables,
+  type GbaRandomizerTables,
+} from './core/randomizer/gba.ts';
+import { generateRandomSeedString } from './core/randomizer/rng.ts';
+import {
+  isRandomizerActive,
+  matchRandomizerPreset,
+  RANDOMIZER_PRESETS,
+  type RandomizerConfig,
+  type RandomizerPresetId,
+  type StarterMode,
+  type TrainerMode,
+  type WildMode,
+} from './core/randomizer/types.ts';
 import type {
   WorkerOp,
   WorkerPayload,
@@ -71,6 +87,19 @@ const chkSrcStatic = $<HTMLInputElement>('chk-src-static');
 const chkSrcEgg = $<HTMLInputElement>('chk-src-egg');
 const unlockLocksWrap = $<HTMLLabelElement>('unlock-locks-wrap');
 const chkUnlockLocks = $<HTMLInputElement>('chk-unlock-locks');
+const randoBlock = $<HTMLElement>('rando-block');
+const randoSeedInput = $<HTMLInputElement>('rando-seed');
+const btnRandoSeed = $<HTMLButtonElement>('btn-rando-seed');
+const chkRandoTradeEvo = $<HTMLInputElement>('chk-rando-trade-evo');
+const selRandoStarters = $<HTMLSelectElement>('sel-rando-starters');
+const selRandoWilds = $<HTMLSelectElement>('sel-rando-wilds');
+const chkRandoNoLeg = $<HTMLInputElement>('chk-rando-no-leg');
+const selRandoTrainers = $<HTMLSelectElement>('sel-rando-trainers');
+const numRandoBoost = $<HTMLInputElement>('num-rando-boost');
+const numRandoCatch = $<HTMLInputElement>('num-rando-catch');
+const chkRandoAbilities = $<HTMLInputElement>('chk-rando-abilities');
+const randoSummary = $<HTMLParagraphElement>('rando-summary');
+const btnExportSpoiler = $<HTMLButtonElement>('btn-export-spoiler');
 const readyBanner = $<HTMLParagraphElement>('ready-banner');
 const btnExportRom = $<HTMLButtonElement>('btn-export-rom');
 const btnExportIps = $<HTMLButtonElement>('btn-export-ips');
@@ -101,6 +130,7 @@ interface ActivePatch {
   ipsPatch: Uint8Array | null;
   supportsBps?: boolean;
   pchtxt?: string | null;
+  spoilerLog?: string | null;
   hunks: PatchHunk[];
   stub: AssembledStub;
   targetDenominator: number;
@@ -112,6 +142,7 @@ let loadedFile: File | null = null;
 let loadedBytes: Uint8Array | null = null; // GBC/GBA full buffer, NDS arm9.bin, 3DS code.bin, or Switch NSO
 let loadedNdsHeader: Uint8Array | null = null;
 let gbaAnalysis: GbaAnalysis | null = null;
+let gbaRandoTables: GbaRandomizerTables | null = null;
 let gbcAnalysis: GbcAnalysis | null = null;
 let ndsAnalysis: NdsAnalysis | null = null;
 let ctrAnalysis: CtrAnalysis | null = null;
@@ -301,6 +332,40 @@ function renderDiagnostic(report: DiagnosticReport | null) {
   romDiagnostic.classList.remove('hidden');
 }
 
+function readRandomizerConfig(): RandomizerConfig {
+  return {
+    seed: randoSeedInput.value.trim() || 'SHINY-2026',
+    removeTradeEvos: chkRandoTradeEvo.checked,
+    minCatchRate: Math.max(0, Math.min(255, Math.round(Number(numRandoCatch.value) || 0))),
+    starters: (selRandoStarters.value as StarterMode) || 'off',
+    wilds: (selRandoWilds.value as WildMode) || 'off',
+    noLegendariesInWilds: chkRandoNoLeg.checked,
+    trainers: (selRandoTrainers.value as TrainerMode) || 'off',
+    trainerLevelBoostPct: Math.max(0, Math.min(50, Math.round(Number(numRandoBoost.value) || 0))),
+    randomizeAbilities: chkRandoAbilities.checked,
+    banBrokenAbilities: true,
+  };
+}
+
+function applyRandomizerPresetToUi(presetId: Exclude<RandomizerPresetId, 'custom'>) {
+  const p = RANDOMIZER_PRESETS[presetId];
+  chkRandoTradeEvo.checked = p.removeTradeEvos;
+  numRandoCatch.value = String(p.minCatchRate);
+  selRandoStarters.value = p.starters;
+  selRandoWilds.value = p.wilds;
+  chkRandoNoLeg.checked = p.noLegendariesInWilds;
+  selRandoTrainers.value = p.trainers;
+  numRandoBoost.value = String(p.trainerLevelBoostPct);
+  chkRandoAbilities.checked = p.randomizeAbilities;
+}
+
+function syncRandoPresetButtons(cfg: RandomizerConfig) {
+  const active = matchRandomizerPreset(cfg);
+  document.querySelectorAll<HTMLButtonElement>('.rando-preset').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.randoPreset === active);
+  });
+}
+
 function updateRatePreview() {
   const maxDenom = loadedKind === 'ctr' || loadedKind === 'nx' ? 4096 : 8192;
   denomInput.max = String(maxDenom);
@@ -347,12 +412,19 @@ function updateRatePreview() {
   rateNote.classList.toggle('hidden', notes.length === 0);
 
   let matchedPreset = false;
-  document.querySelectorAll<HTMLButtonElement>('.preset').forEach((btn) => {
+  document.querySelectorAll<HTMLButtonElement>('.preset:not(.rando-preset)').forEach((btn) => {
     const isMatch = btn.dataset.denom !== 'custom' && Number(btn.dataset.denom) === clamped;
     if (isMatch) matchedPreset = true;
     btn.classList.toggle('is-active', isMatch);
   });
   document.getElementById('btn-custom-preset')?.classList.toggle('is-active', !matchedPreset);
+
+  const showRando = loadedKind === 'gba' && Boolean(gbaAnalysis?.readyToPatch && gbaRandoTables);
+  randoBlock.classList.toggle('hidden', !showRando);
+  const randoCfg = readRandomizerConfig();
+  syncRandoPresetButtons(randoCfg);
+  randoSummary.classList.add('hidden');
+  btnExportSpoiler.classList.add('hidden');
 
   const showSources =
     (loadedKind === 'gbc' && Boolean(gbcAnalysis?.readyToPatch)) ||
@@ -373,13 +445,43 @@ function updateRatePreview() {
   currentPatch = null;
   try {
     if (loadedBytes && loadedKind === 'gba' && gbaAnalysis?.readyToPatch) {
-      const res = patchGbaRom(loadedBytes, gbaAnalysis, clamped);
+      let baseForShiny = loadedBytes;
+      let randoHunks: PatchHunk[] = [];
+      let spoilerLog: string | null = null;
+      if (gbaRandoTables && isRandomizerActive(randoCfg)) {
+        const rRes = applyGbaRandomizer(loadedBytes, gbaRandoTables, randoCfg);
+        baseForShiny = rRes.patched;
+        randoHunks = rRes.hunks;
+        spoilerLog = rRes.spoilerLog;
+        const parts: string[] = [];
+        if (rRes.summary.tradeEvosFixed > 0) parts.push(`${rRes.summary.tradeEvosFixed} évo(s) échange`);
+        if (rRes.summary.starters.length > 0) parts.push(`${rRes.summary.starters.length} starters`);
+        if (rRes.summary.wildSlotsChanged > 0) parts.push(`${rRes.summary.wildSlotsChanged} sauvages`);
+        if (rRes.summary.trainerMonsChanged > 0) parts.push(`${rRes.summary.trainerMonsChanged} dresseurs`);
+        if (rRes.summary.abilitiesChanged > 0) parts.push(`${rRes.summary.abilitiesChanged} talents`);
+        randoSummary.textContent =
+          parts.length > 0
+            ? `Randomiseur actif (seed ${randoCfg.seed}) : ${parts.join(' · ')}. Hors légalité PKHeX.`
+            : 'Aucune table correspondante trouvée pour ces options sur cette ROM.';
+        randoSummary.classList.remove('hidden');
+        if (spoilerLog) btnExportSpoiler.classList.remove('hidden');
+      }
+      const res = patchGbaRom(baseForShiny, gbaAnalysis, clamped);
+      const allHunks = [...randoHunks, ...res.hunks];
+      const fitsIps = allHunks.every((h) => h.offset + h.after.length <= 0xffffff);
+      const ipsPatch =
+        randoHunks.length === 0
+          ? res.ipsPatch
+          : fitsIps
+            ? encodeIpsPatch(allHunks, loadedBytes)
+            : null;
       currentPatch = {
         kind: 'gba',
         patchedBytes: res.patched,
-        ipsPatch: res.ipsPatch,
-        supportsBps: res.ipsPatch === null, // Computed lazily on click to avoid 64 MB CRC-32 per preview
-        hunks: res.hunks,
+        ipsPatch,
+        supportsBps: ipsPatch === null, // Computed lazily on click to avoid 64 MB CRC-32 per preview
+        spoilerLog,
+        hunks: allHunks,
         stub: res.stub,
         targetDenominator: clamped,
       };
@@ -569,7 +671,9 @@ function renderPatchViews(patch: ActivePatch) {
   asmBody.replaceChildren(asmFrag);
 
   const diffFrag = document.createDocumentFragment();
-  for (const hunk of patch.hunks) {
+  const maxDiffShow = 30;
+  const shownHunks = patch.hunks.slice(0, maxDiffShow);
+  for (const hunk of shownHunks) {
     const sec = document.createElement('div');
     sec.className = 'diff-section';
     const hdr = document.createElement('div');
@@ -588,6 +692,12 @@ function renderPatchViews(patch: ActivePatch) {
     sec.append(hdr, del, add);
     diffFrag.appendChild(sec);
   }
+  if (patch.hunks.length > maxDiffShow) {
+    const more = document.createElement('p');
+    more.className = 'rate-note';
+    more.textContent = `… et ${patch.hunks.length - maxDiffShow} autres blocs modifiés (Randomiseur).`;
+    diffFrag.appendChild(more);
+  }
   diffBody.replaceChildren(diffFrag);
 }
 
@@ -597,6 +707,7 @@ async function handleFile(file: File) {
   loadedBytes = null;
   loadedNdsHeader = null;
   gbaAnalysis = null;
+  gbaRandoTables = null;
   gbcAnalysis = null;
   ndsAnalysis = null;
   ctrAnalysis = null;
@@ -789,6 +900,7 @@ async function handleFile(file: File) {
         }
       } else {
         gbaAnalysis = analyzeGbaRom(bytes);
+        gbaRandoTables = scanGbaRandomizerTables(bytes, gbaAnalysis.header.gameCode);
         const { header, randomOffset, hookOffset, freeSpaceOffset, pluginMatch, warnings } = gbaAnalysis;
         const metaRows = [
           { label: 'Console', value: 'G3 · Game Boy Advance' },
@@ -871,7 +983,7 @@ fileInput.addEventListener('change', () => {
   if (file) void handleFile(file);
 });
 
-document.querySelectorAll<HTMLButtonElement>('.preset').forEach((btn) => {
+document.querySelectorAll<HTMLButtonElement>('.preset:not(.rando-preset)').forEach((btn) => {
   btn.addEventListener('click', () => {
     if (btn.dataset.denom === 'custom') {
       denomInput.focus();
@@ -881,6 +993,46 @@ document.querySelectorAll<HTMLButtonElement>('.preset').forEach((btn) => {
     denomInput.value = btn.dataset.denom ?? '100';
     updateRatePreview();
   });
+});
+
+document.querySelectorAll<HTMLButtonElement>('.rando-preset').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const id = btn.dataset.randoPreset as RandomizerPresetId | undefined;
+    if (!id || id === 'custom') {
+      (document.getElementById('rando-details') as HTMLDetailsElement | null)?.setAttribute('open', '');
+      return;
+    }
+    applyRandomizerPresetToUi(id);
+    updateRatePreview();
+  });
+});
+
+btnRandoSeed.addEventListener('click', () => {
+  randoSeedInput.value = generateRandomSeedString();
+  updateRatePreview();
+});
+
+for (const el of [
+  randoSeedInput,
+  chkRandoTradeEvo,
+  selRandoStarters,
+  selRandoWilds,
+  chkRandoNoLeg,
+  selRandoTrainers,
+  numRandoBoost,
+  numRandoCatch,
+  chkRandoAbilities,
+]) {
+  el.addEventListener('change', () => updateRatePreview());
+}
+
+btnExportSpoiler.addEventListener('click', () => {
+  if (!currentPatch?.spoilerLog) return;
+  const base = loadedName.replace(/\.(gba|gbc|gb|nds)$/i, '') || 'ShinyForge';
+  triggerDownloadBlob(
+    new Blob([currentPatch.spoilerLog], { type: 'text/plain;charset=utf-8' }),
+    `${base}_spoiler_${readRandomizerConfig().seed}.txt`
+  );
 });
 
 let denomTimer: ReturnType<typeof setTimeout> | null = null;

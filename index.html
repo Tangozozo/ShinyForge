@@ -118,6 +118,72 @@
             </label>
           </section>
 
+          <section id="rando-block" class="block hidden">
+            <div class="block-head">
+              <h2>Randomiseur &amp; QoL</h2>
+              <span class="hint-inline">G3 GBA · Seed partageable</span>
+            </div>
+
+            <div class="presets" role="group" aria-label="Presets Randomiseur">
+              <button type="button" class="preset rando-preset is-active" data-rando-preset="off">Off</button>
+              <button type="button" class="preset rando-preset" data-rando-preset="qol">QoL</button>
+              <button type="button" class="preset rando-preset" data-rando-preset="nuzlocke">Nuzlocke</button>
+              <button type="button" class="preset rando-preset" data-rando-preset="chaos">Chaos</button>
+              <button type="button" class="preset rando-preset" id="btn-rando-custom" data-rando-preset="custom">Perso</button>
+            </div>
+
+            <div class="rando-seed-row">
+              <input id="rando-seed" type="text" maxlength="32" value="SHINY-2026" aria-label="Seed du randomiseur" />
+              <button type="button" id="btn-rando-seed" class="btn-diag-copy">Nouvelle seed</button>
+            </div>
+
+            <details id="rando-details" class="install-guide">
+              <summary>Options détaillées</summary>
+              <div class="rando-fields">
+                <label class="rando-chk"><input type="checkbox" id="chk-rando-trade-evo" /> Supprimer évolutions par échange / beauté</label>
+                <label class="rando-sel">
+                  <span>Starters</span>
+                  <select id="sel-rando-starters">
+                    <option value="off">Inchangés</option>
+                    <option value="three-stage">3 stades d'évolution</option>
+                    <option value="random">Aléatoire pur</option>
+                  </select>
+                </label>
+                <label class="rando-sel">
+                  <span>Sauvages</span>
+                  <select id="sel-rando-wilds">
+                    <option value="off">Inchangés</option>
+                    <option value="similar-bst">Puissance similaire (BST)</option>
+                    <option value="random">Aléatoire pur</option>
+                  </select>
+                </label>
+                <label class="rando-chk"><input type="checkbox" id="chk-rando-no-leg" checked /> Exclure les légendaires des sauvages</label>
+                <label class="rando-sel">
+                  <span>Dresseurs</span>
+                  <select id="sel-rando-trainers">
+                    <option value="off">Inchangés</option>
+                    <option value="similar-bst">Puissance similaire (BST)</option>
+                    <option value="random">Aléatoire pur</option>
+                  </select>
+                </label>
+                <label class="rando-sel">
+                  <span>Boost niv. dresseurs (%)</span>
+                  <input id="num-rando-boost" type="number" min="0" max="50" step="5" value="0" />
+                </label>
+                <label class="rando-sel">
+                  <span>Taux capture min.</span>
+                  <input id="num-rando-catch" type="number" min="0" max="255" step="5" value="0" />
+                </label>
+                <label class="rando-chk"><input type="checkbox" id="chk-rando-abilities" /> Talents aléatoires (sans Garde Mystik / Absentéisme)</label>
+              </div>
+            </details>
+
+            <p id="rando-summary" class="rate-note hidden" aria-live="polite"></p>
+            <button type="button" id="btn-export-spoiler" class="btn-secondary hidden">
+              Télécharger le Spoiler Log (.txt)
+            </button>
+          </section>
+
           <section class="block block-actions">
             <p id="ready-banner" class="ready-line hidden" aria-live="polite">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">

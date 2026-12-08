@@ -377,6 +377,66 @@ input:focus-visible,
   accent-color: var(--vermilion);
 }
 
+.rando-seed-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.rando-seed-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.rando-fields {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.rando-chk {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.rando-chk input {
+  accent-color: var(--vermilion);
+}
+
+.rando-sel {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.rando-sel select,
+.rando-sel input {
+  padding: 4px 6px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12px;
+  max-width: 155px;
+}
+
+#btn-export-spoiler {
+  margin-top: 8px;
+}
+
 /* Rate presets (segmented control) */
 .presets {
   display: grid;

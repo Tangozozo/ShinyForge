@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
   <img src="https://img.shields.io/badge/100%25_Client--Side-Zero_Backend-16181D?style=flat-square" alt="100% Client-Side" />
   <img src="https://img.shields.io/badge/Générations-G2_→_G9-E09132?style=flat-square" alt="G2 to G9" />
-  <img src="https://img.shields.io/badge/Tests-28%2F28_Passing-2EA043?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-29%2F29_Passing-2EA043?style=flat-square" alt="Tests Passing" />
   <a href="https://tangozozo.github.io/ShinyForge/"><img src="https://img.shields.io/badge/Demo-GitHub_Pages-16181D?style=flat-square" alt="Live Demo" /></a>
 </p>
 
@@ -88,8 +88,8 @@ L'intégralité de la démarche d'ingénierie, des obstacles rencontrés lors de
 - [x] **Phase 9 — G8 & G9 Nintendo Switch 1 (dont *Légendes*)** : parser **NSO0** (`exefs/main`, décompression **LZ4** anti-bombe, extraction du Build ID) → scanner **ARM64 (AArch64)** → export **`<BUILD_ID>.ips` (IPS32)** et **`.pchtxt`** + onglet **Guide Switch** (Atmosphère / Ryujinx / Eden).
 - [x] **Phase 10 — Audit Légalité PKHeX, Préservation RNG & Smoke Tests UI** : simulateurs & validateurs natifs (`src/core/legality.ts` : DVs G2, Méthode 1 PID/IV + Nature Synchro G3/G4, genre/talent G5, XORoshiro128+ Switch), routine ARMv4T Thumb `mod25` vérifiée par VM, et smoke-tests UI/CSP/WCAG (`tests/smoke.test.ts`).
 
-### Prochaine grande version : v3.0 — Randomiseur & QoL 100 % Navigateur (G1 → G5 · voir [`docs/audit_roadmap.md`](docs/audit_roadmap.md))
-- [ ] **Lot R1 — Socle Randomizer & G3 GBA** *(R/S/É, RF/VF)* : PRNG seedé, 4 presets (*Désactivé · QoL Pur · Nuzlocke Équilibré · Chaos*) + contrôle libre (*Perso*), Spoiler Log `.txt`, suppression évolutions par échange, Starters, Sauvages (BST ±15 % / sans légendaires), Dresseurs, Talents.
+### v3.0 — Randomiseur & QoL 100 % Navigateur (G1 → G5 · voir [`docs/audit_roadmap.md`](docs/audit_roadmap.md))
+- [x] **Lot R1 — Socle Randomizer & G3 GBA** *(R/S/É, RF/VF)* : PRNG seedé (`src/core/randomizer/`), 4 presets (*Off · QoL · Nuzlocke · Chaos*) + contrôle libre (*Perso*), Spoiler Log `.txt`, suppression évolutions par échange/beauté, taux capture min., Starters (aléatoire / 3 stades), Sauvages (BST ±15 % / sans légendaires), Dresseurs (+ boost niveau), Talents (sans Garde Mystik / Absentéisme).
 - [ ] **Lot R2 — G1 Game Boy & G2 GBC** *(Rouge/Bleu/Jaune + Or/Argent/Cristal)* : mode Randomiseur & QoL sur G1 (sans taux shiny, table IDs internes 1–151 anti-MissingNo), évolutions par échange, Starters, Sauvages, Dresseurs.
 - [ ] **Lot R3 — G4 & G5 NDS en streaming (`src/core/nds/narc.ts`)** : parser FNT/FAT/NARC via `File.slice()` (sans charger 512 Mo) + évolutions par échange, Sauvages, Dresseurs, Starters.
 - [ ] **Lot R4 — Mode Avancé / IronMON** : Stats de base, Types, Movesets, CTs, boost niveau dresseurs, champions thématiques.
@@ -122,6 +122,7 @@ src/
 │   ├── ctr/        # Parser NCSD/NCCH/ExeFS 3DS, patcher ARM11 -> code.ips
 │   ├── nx/         # Décompresseur LZ4, parser NSO0, scanner ARM64 -> IPS32 / .pchtxt
 │   ├── plugins/    # Registre déclaratif ROM hacks (CFRU, pokeemerald, Boundless B2, Drayano)
+│   ├── randomizer/ # Moteur Randomiseur & QoL seedé (PRNG, presets, G3 GBA multi-langues)
 │   ├── bps.ts      # Encodeur Beat Patch System v1 (>16 Mo, CRC-32)
 │   ├── bytes.ts    # Helpers binaires partagés (ASCII, LE u32)
 │   ├── diagnostic.ts # Rapport technique anonyme sur ROM non reconnue

@@ -88,7 +88,7 @@ Les actions sont classées par **urgence réelle** : d'abord ce qui protège l'u
 > - **Contrôle libre** : chaque option reste modifiable individuellement (bascule automatique en mode **Perso**), avec **seed reproductible** (partageable en SoulLink / Versus) et export **Spoiler Log `.txt`**.
 > - **Séparation légalité claire :** avertissement explicite que toute randomisation sort de la légalité PKHeX tout en restant 100 % stable en émulateur et sur console.
 
-### Lot R1 — Socle Randomizer & G3 GBA (R/S/É, RF/VF)
+### Lot R1 — Socle Randomizer & G3 GBA (R/S/É, RF/VF) *(Implémenté · v3.0-alpha)*
 - **Moteur agnostique (`src/core/randomizer/`) :**
   - `rng.ts` : PRNG déterministe par seed (chaîne ou entier).
   - `engine.ts` : règles métier (filtre BST ±15 %, filtre 3 stades d'évolution, exclusion légendaires, suppression évolutions par échange, filtre talents bannis, génération du **Spoiler Log `.txt`**).

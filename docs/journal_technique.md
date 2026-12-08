@@ -190,6 +190,16 @@ Suite de tests automatisés : **8 / 8 tests unitaires validés (`npm.cmd test`)*
 - **Smoke-tests UI, Sécurité P0 & WCAG 2.2 (`tests/smoke.test.ts`) :** exécutés automatiquement par `npm test` et en CI (zéro dépendance) — vérifient la CSP stricte, l'absence totale d'`innerHTML` dans `src/`, la correspondance exacte des IDs DOM entre `src/main.ts` et `index.html`, les régions `aria-live`, et le fait que `#chk-unlock-locks` reste décoché par défaut.
 - **Qualité finale :** **28 / 28 tests verts** (`tests/patcher.test.ts` + `tests/smoke.test.ts`), `tsc --noEmit` et `vite build` sans erreur.
 
+---
+
+## 8. v3.0 — Lot R1 : Socle Randomiseur & QoL 100 % Navigateur (G3 GBA)
+
+- **Modules :** `src/core/randomizer/rng.ts` (PRNG déterministe Mulberry32 + FNV-1a), `types.ts` (4 presets *Off / QoL / Nuzlocke / Chaos* + mode *Perso*), `gba.ts` (scanner multi-langues et patcher G3).
+- **Localisation sans `.ini` (multi-langues FR/EN/DE/ES/IT/JP) :** détection par signature de `gBaseStats` (Bulbizarre + Herbizarre), `gEvolutionTable`, `sStarterMon` (R/S/É) / scripts `givemon` (RF/VF), `gWildMonHeaders` et `gTrainers`.
+- **Pipeline composable :** les modifications Randomizer/QoL (évolutions par échange/beauté → niveau 35–37 / bonheur, taux de capture min., starters 3 stades calculés dynamiquement depuis `gEvolutionTable`, sauvages BST ±15 % sans légendaires, dresseurs + boost niveau, talents sans Garde Mystik / Absentéisme) s'appliquent avant le patch taux shiny légal, avec export **Spoiler Log `.txt`** et support `.gba` / `.ips` / `.bps`.
+- **Qualité :** **29 / 29 tests verts**, `tsc --noEmit` et `vite build` sans erreur.
+
+
 
 
 
