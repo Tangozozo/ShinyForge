@@ -86,7 +86,7 @@ export const RANDOMIZER_PRESETS: Record<Exclude<RandomizerPresetId, 'custom'>, O
     wilds: 'random',
     noLegendariesInWilds: false,
     trainers: 'random',
-    trainerLevelBoostPct: 20,
+    trainerLevelBoostPct: 40,
     randomizeAbilities: true,
     banBrokenAbilities: true,
     shuffleBaseStats: true,
@@ -94,6 +94,132 @@ export const RANDOMIZER_PRESETS: Record<Exclude<RandomizerPresetId, 'custom'>, O
     randomizeEvolutions: true,
   },
 };
+
+export type QuickProfileId = 'shasse' | 'vanilla-plus' | 'nuzlocke' | 'chaos' | 'ironmon';
+
+export interface QuickProfile {
+  id: QuickProfileId;
+  label: string;
+  denom: number | 'vanilla';
+  randoPreset: Exclude<RandomizerPresetId, 'custom'>;
+  description: string;
+}
+
+export const QUICK_PROFILES: readonly QuickProfile[] = [
+  {
+    id: 'shasse',
+    label: 'Shasse Légale',
+    denom: 512,
+    randoPreset: 'off',
+    description: 'Taux 1/512 (référence Masuda / Drayano), zéro randomisation, shiny-locks intacts — 100 % légal PKHeX & HOME.',
+  },
+  {
+    id: 'vanilla-plus',
+    label: 'Vanilla+ Solo',
+    denom: 100,
+    randoPreset: 'qol',
+    description: 'Aventure d’origine sans câble link : taux shiny 1/100 + évolutions par échange converties au Niveau 37.',
+  },
+  {
+    id: 'nuzlocke',
+    label: 'Nuzlocke / SoulLink',
+    denom: 100,
+    randoPreset: 'nuzlocke',
+    description: 'Starters 3 stades, sauvages & dresseurs à puissance similaire (BST ±15 %), sans légendaires, talents vanilla, +10 % niv., taux 1/100.',
+  },
+  {
+    id: 'chaos',
+    label: 'Chaos Fun',
+    denom: 50,
+    randoPreset: 'chaos',
+    description: 'Starters, sauvages, dresseurs et talents aléatoires (sans Garde Mystik / Absentéisme), +15 % niv. dresseurs, taux shiny 1/50.',
+  },
+  {
+    id: 'ironmon',
+    label: 'Kaizo IronMON',
+    denom: 'vanilla',
+    randoPreset: 'ironmon',
+    description: 'Défi hardcore : taux shiny vanilla, tout aléatoire + stats mélangées (BST conservé) + types + évos + dresseurs +40 %.',
+  },
+];
+
+export const RANDO_PRESET_DESCRIPTIONS: Record<RandomizerPresetId, string> = {
+  off: 'Aucune modification de rencontres ou d’évolutions — taux shiny uniquement (100 % légal PKHeX).',
+  qol: 'Confort solo : supprime uniquement les évolutions par échange / beauté (Niveau 35–37 / Bonheur).',
+  nuzlocke: 'Équilibré : starters 3 stades, sauvages & dresseurs BST ±15 %, sans légendaires, talents vanilla, +10 % niv., capture min. 45.',
+  chaos: 'Aléatoire fun : starters, sauvages, dresseurs et talents aléatoires (anti-casés), +15 % niv., capture min. 45.',
+  ironmon: 'Hardcore : tout aléatoire + stats mélangées (BST intact) + types + évos + talents filtrés + dresseurs +40 %.',
+  custom: 'Réglage personnalisé — ouvre « Options détaillées » ci-dessous pour ajuster chaque règle.',
+};
+
+// Compact shareable Settings String for SoulLink / IronMON duos:
+// Format: SF3:<denom>:<preset-or-custom-flags>:<seed>
+export function encodeSettingsString(denom: number, cfg: RandomizerConfig): string {
+  const safeDenom = Math.max(1, Math.min(8192, Math.round(denom)));
+  const safeSeed = (cfg.seed.trim() || 'SHINY-2026').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24) || 'SHINY-2026';
+  const preset = matchRandomizerPreset(cfg);
+  if (preset !== 'custom') {
+    return `SF3:${safeDenom}:${preset}:${safeSeed}`;
+  }
+  const bits =
+    (cfg.removeTradeEvos ? 1 : 0) |
+    (cfg.noLegendariesInWilds ? 2 : 0) |
+    (cfg.randomizeAbilities ? 4 : 0) |
+    (cfg.shuffleBaseStats ? 8 : 0) |
+    (cfg.randomizeTypes ? 16 : 0) |
+    (cfg.randomizeEvolutions ? 32 : 0);
+  const sCode = cfg.starters === 'three-stage' ? '3' : cfg.starters === 'random' ? 'r' : '0';
+  const wCode = cfg.wilds === 'similar-bst' ? 'b' : cfg.wilds === 'random' ? 'r' : '0';
+  const tCode = cfg.trainers === 'similar-bst' ? 'b' : cfg.trainers === 'random' ? 'r' : '0';
+  return `SF3:${safeDenom}:c.${bits.toString(36)}.${sCode}${wCode}${tCode}.${cfg.trainerLevelBoostPct}.${cfg.minCatchRate}:${safeSeed}`;
+}
+
+export function decodeSettingsString(raw: string): { denom: number; config: RandomizerConfig } {
+  const parts = raw.trim().split(':');
+  if (parts.length !== 4 || parts[0] !== 'SF3') {
+    throw new Error('Code de config invalide (format attendu : SF3:<taux>:<preset>:<seed>).');
+  }
+  const denom = Number(parts[1]);
+  if (!Number.isInteger(denom) || denom < 1 || denom > 8192) {
+    throw new Error('Dénominateur shiny invalide dans le code de config.');
+  }
+  const seed = parts[3].replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24) || 'SHINY-2026';
+  const spec = parts[2];
+
+  if (spec === 'off' || spec === 'qol' || spec === 'nuzlocke' || spec === 'chaos' || spec === 'ironmon') {
+    return { denom, config: { seed, ...RANDOMIZER_PRESETS[spec] } };
+  }
+
+  const cParts = spec.split('.');
+  if (cParts.length !== 5 || cParts[0] !== 'c' || cParts[2].length !== 3) {
+    throw new Error('Options personnalisées invalides dans le code de config.');
+  }
+  const bits = Number.parseInt(cParts[1], 36);
+  const boost = Number(cParts[3]);
+  const catchRate = Number(cParts[4]);
+  if (!Number.isInteger(bits) || !Number.isInteger(boost) || !Number.isInteger(catchRate)) {
+    throw new Error('Paramètres numériques invalides dans le code de config.');
+  }
+  const [sc, wc, tc] = cParts[2];
+  return {
+    denom,
+    config: {
+      seed,
+      removeTradeEvos: (bits & 1) !== 0,
+      noLegendariesInWilds: (bits & 2) !== 0,
+      randomizeAbilities: (bits & 4) !== 0,
+      banBrokenAbilities: true,
+      shuffleBaseStats: (bits & 8) !== 0,
+      randomizeTypes: (bits & 16) !== 0,
+      randomizeEvolutions: (bits & 32) !== 0,
+      starters: sc === '3' ? 'three-stage' : sc === 'r' ? 'random' : 'off',
+      wilds: wc === 'b' ? 'similar-bst' : wc === 'r' ? 'random' : 'off',
+      trainers: tc === 'b' ? 'similar-bst' : tc === 'r' ? 'random' : 'off',
+      trainerLevelBoostPct: Math.max(0, Math.min(50, boost)),
+      minCatchRate: Math.max(0, Math.min(255, catchRate)),
+    },
+  };
+}
 
 export function isRandomizerActive(cfg: RandomizerConfig): boolean {
   return (

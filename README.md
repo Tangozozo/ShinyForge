@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
   <img src="https://img.shields.io/badge/100%25_Client--Side-Zero_Backend-16181D?style=flat-square" alt="100% Client-Side" />
   <img src="https://img.shields.io/badge/Générations-G1_→_G9-E09132?style=flat-square" alt="G1 to G9" />
-  <img src="https://img.shields.io/badge/Tests-32%2F32_Passing-2EA043?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-33%2F33_Passing-2EA043?style=flat-square" alt="Tests Passing" />
   <a href="https://tangozozo.github.io/ShinyForge/"><img src="https://img.shields.io/badge/Demo-GitHub_Pages-16181D?style=flat-square" alt="Live Demo" /></a>
 </p>
 

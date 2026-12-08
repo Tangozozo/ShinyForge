@@ -56,9 +56,14 @@ import {
 } from './core/randomizer/nds.ts';
 import { generateRandomSeedString } from './core/randomizer/rng.ts';
 import {
+  decodeSettingsString,
+  encodeSettingsString,
   isRandomizerActive,
   matchRandomizerPreset,
+  QUICK_PROFILES,
+  RANDO_PRESET_DESCRIPTIONS,
   RANDOMIZER_PRESETS,
+  type QuickProfileId,
   type RandomizerConfig,
   type RandomizerPresetId,
   type StarterMode,
@@ -101,8 +106,12 @@ const chkSrcEgg = $<HTMLInputElement>('chk-src-egg');
 const unlockLocksWrap = $<HTMLLabelElement>('unlock-locks-wrap');
 const chkUnlockLocks = $<HTMLInputElement>('chk-unlock-locks');
 const shinyBlock = $<HTMLElement>('shiny-block');
+const profileDesc = $<HTMLParagraphElement>('profile-desc');
+const btnCopyCfg = $<HTMLButtonElement>('btn-copy-cfg');
+const btnImportCfg = $<HTMLButtonElement>('btn-import-cfg');
 const randoBlock = $<HTMLElement>('rando-block');
 const randoScope = $<HTMLSpanElement>('rando-scope');
+const randoPresetDesc = $<HTMLParagraphElement>('rando-preset-desc');
 const randoSeedInput = $<HTMLInputElement>('rando-seed');
 const btnRandoSeed = $<HTMLButtonElement>('btn-rando-seed');
 const chkRandoTradeEvo = $<HTMLInputElement>('chk-rando-trade-evo');
@@ -386,11 +395,38 @@ function applyRandomizerPresetToUi(presetId: Exclude<RandomizerPresetId, 'custom
   chkRandoEvos.checked = p.randomizeEvolutions;
 }
 
+let activeQuickProfile: QuickProfileId | null = null;
+
+function getDefaultProfileDescription(): string {
+  if (activeQuickProfile) {
+    const p = QUICK_PROFILES.find((x) => x.id === activeQuickProfile);
+    if (p) return `${p.label} : ${p.description}`;
+  }
+  return 'Passe la souris ou clique sur un profil pour régler automatiquement le taux shiny et le randomiseur.';
+}
+
+function syncQuickProfileButtons(clampedDenom: number, maxDenom: number, randoCfg: RandomizerConfig) {
+  const activeRando = matchRandomizerPreset(randoCfg);
+  activeQuickProfile = null;
+  for (const p of QUICK_PROFILES) {
+    const expectedDenom = p.denom === 'vanilla' ? maxDenom : p.denom;
+    if (clampedDenom === expectedDenom && activeRando === p.randoPreset) {
+      activeQuickProfile = p.id;
+      break;
+    }
+  }
+  document.querySelectorAll<HTMLButtonElement>('.profile-btn').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.profile === activeQuickProfile);
+  });
+  profileDesc.textContent = getDefaultProfileDescription();
+}
+
 function syncRandoPresetButtons(cfg: RandomizerConfig) {
   const active = matchRandomizerPreset(cfg);
   document.querySelectorAll<HTMLButtonElement>('.rando-preset').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.randoPreset === active);
   });
+  randoPresetDesc.textContent = RANDO_PRESET_DESCRIPTIONS[active];
 }
 
 function updateRatePreview() {
@@ -439,8 +475,12 @@ function updateRatePreview() {
   rateNote.classList.toggle('hidden', notes.length === 0);
 
   let matchedPreset = false;
-  document.querySelectorAll<HTMLButtonElement>('.preset:not(.rando-preset)').forEach((btn) => {
-    const isMatch = btn.dataset.denom !== 'custom' && Number(btn.dataset.denom) === clamped;
+  document.querySelectorAll<HTMLButtonElement>('.shiny-preset').forEach((btn) => {
+    const rawTag = btn.dataset.denom;
+    const isMatch =
+      rawTag === 'vanilla'
+        ? clamped === maxDenom
+        : rawTag !== 'custom' && Number(rawTag) === clamped;
     if (isMatch) matchedPreset = true;
     btn.classList.toggle('is-active', isMatch);
   });
@@ -467,6 +507,7 @@ function updateRatePreview() {
   }
   const randoCfg = readRandomizerConfig();
   syncRandoPresetButtons(randoCfg);
+  syncQuickProfileButtons(clamped, maxDenom, randoCfg);
   randoSummary.classList.add('hidden');
   btnExportSpoiler.classList.add('hidden');
 
@@ -1134,22 +1175,96 @@ fileInput.addEventListener('change', () => {
   if (file) void handleFile(file);
 });
 
-document.querySelectorAll<HTMLButtonElement>('.preset:not(.rando-preset)').forEach((btn) => {
+document.querySelectorAll<HTMLButtonElement>('.shiny-preset').forEach((btn) => {
   btn.addEventListener('click', () => {
-    if (btn.dataset.denom === 'custom') {
+    const rawTag = btn.dataset.denom;
+    if (rawTag === 'custom') {
       denomInput.focus();
       denomInput.select();
       return;
     }
-    denomInput.value = btn.dataset.denom ?? '100';
+    const maxDenom = loadedKind === 'ctr' || loadedKind === 'nx' ? 4096 : 8192;
+    denomInput.value = rawTag === 'vanilla' ? String(maxDenom) : (rawTag ?? '100');
     updateRatePreview();
   });
 });
 
-document.querySelectorAll<HTMLButtonElement>('.rando-preset').forEach((btn) => {
+document.querySelectorAll<HTMLButtonElement>('.profile-btn').forEach((btn) => {
+  const id = btn.dataset.profile as QuickProfileId | undefined;
+  const profile = QUICK_PROFILES.find((p) => p.id === id);
+  if (!profile) return;
+  const preview = () => {
+    profileDesc.textContent = `${profile.label} : ${profile.description}`;
+  };
+  const restore = () => {
+    profileDesc.textContent = getDefaultProfileDescription();
+  };
+  btn.addEventListener('mouseenter', preview);
+  btn.addEventListener('focus', preview);
+  btn.addEventListener('mouseleave', restore);
+  btn.addEventListener('blur', restore);
   btn.addEventListener('click', () => {
-    const id = btn.dataset.randoPreset as RandomizerPresetId | undefined;
-    if (!id || id === 'custom') {
+    const maxDenom = loadedKind === 'ctr' || loadedKind === 'nx' ? 4096 : 8192;
+    denomInput.value = profile.denom === 'vanilla' ? String(maxDenom) : String(profile.denom);
+    applyRandomizerPresetToUi(profile.randoPreset);
+    updateRatePreview();
+  });
+});
+
+btnCopyCfg.addEventListener('click', async () => {
+  const denom = Math.max(1, Math.min(8192, Math.round(Number(denomInput.value) || 100)));
+  const code = encodeSettingsString(denom, readRandomizerConfig());
+  try {
+    await navigator.clipboard.writeText(code);
+    btnCopyCfg.textContent = 'Code copié ✓';
+    setTimeout(() => {
+      btnCopyCfg.textContent = 'Copier code config';
+    }, 2000);
+  } catch {
+    profileDesc.textContent = `Code config : ${code}`;
+  }
+});
+
+btnImportCfg.addEventListener('click', () => {
+  const input = window.prompt('Colle un code de config ShinyForge (ex. SF3:100:nuzlocke:SHINY-2026) :');
+  if (!input) return;
+  try {
+    const { denom, config } = decodeSettingsString(input);
+    denomInput.value = String(denom);
+    randoSeedInput.value = config.seed;
+    chkRandoTradeEvo.checked = config.removeTradeEvos;
+    numRandoCatch.value = String(config.minCatchRate);
+    selRandoStarters.value = config.starters;
+    selRandoWilds.value = config.wilds;
+    chkRandoNoLeg.checked = config.noLegendariesInWilds;
+    selRandoTrainers.value = config.trainers;
+    numRandoBoost.value = String(config.trainerLevelBoostPct);
+    chkRandoAbilities.checked = config.randomizeAbilities;
+    chkRandoStats.checked = config.shuffleBaseStats;
+    chkRandoTypes.checked = config.randomizeTypes;
+    chkRandoEvos.checked = config.randomizeEvolutions;
+    updateRatePreview();
+    profileDesc.textContent = `Config importée ✓ (seed ${config.seed}, taux 1/${denom}).`;
+  } catch (err) {
+    profileDesc.textContent = err instanceof Error ? err.message : String(err);
+  }
+});
+
+document.querySelectorAll<HTMLButtonElement>('.rando-preset').forEach((btn) => {
+  const id = btn.dataset.randoPreset as RandomizerPresetId | undefined;
+  if (!id) return;
+  const preview = () => {
+    randoPresetDesc.textContent = RANDO_PRESET_DESCRIPTIONS[id];
+  };
+  const restore = () => {
+    randoPresetDesc.textContent = RANDO_PRESET_DESCRIPTIONS[matchRandomizerPreset(readRandomizerConfig())];
+  };
+  btn.addEventListener('mouseenter', preview);
+  btn.addEventListener('focus', preview);
+  btn.addEventListener('mouseleave', restore);
+  btn.addEventListener('blur', restore);
+  btn.addEventListener('click', () => {
+    if (id === 'custom') {
       (document.getElementById('rando-details') as HTMLDetailsElement | null)?.setAttribute('open', '');
       return;
     }

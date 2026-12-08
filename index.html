@@ -67,18 +67,40 @@
             </div>
           </section>
 
+          <section id="profiles-block" class="block block-profiles">
+            <div class="block-head">
+              <h2>Réglage automatique (1 clic)</h2>
+              <div class="profile-share">
+                <button type="button" id="btn-copy-cfg" class="btn-diag-copy">Copier code config</button>
+                <button type="button" id="btn-import-cfg" class="btn-diag-copy">Importer un code</button>
+              </div>
+            </div>
+
+            <div class="presets profile-presets" role="group" aria-label="Profils de réglage automatique">
+              <button type="button" class="preset profile-btn" data-profile="shasse">Shasse Légale</button>
+              <button type="button" class="preset profile-btn" data-profile="vanilla-plus">Vanilla+ Solo</button>
+              <button type="button" class="preset profile-btn" data-profile="nuzlocke">Nuzlocke / SoulLink</button>
+              <button type="button" class="preset profile-btn" data-profile="chaos">Chaos Fun</button>
+              <button type="button" class="preset profile-btn" data-profile="ironmon">Kaizo IronMON</button>
+            </div>
+            <p id="profile-desc" class="preset-desc" aria-live="polite">
+              Passe la souris ou clique sur un profil pour régler automatiquement le taux shiny et le randomiseur.
+            </p>
+          </section>
+
           <section id="shiny-block" class="block">
             <div class="block-head">
               <h2>Taux de shiny cible</h2>
               <span class="hint-inline">Check vanilla <code>&lt; 8</code> intact</span>
             </div>
 
-            <div class="presets" role="group" aria-label="Taux prédéfinis">
-              <button type="button" class="preset" data-denom="500">1/500</button>
-              <button type="button" class="preset is-active" data-denom="100">1/100</button>
-              <button type="button" class="preset" data-denom="50">1/50</button>
-              <button type="button" class="preset" data-denom="1">1/1</button>
-              <button type="button" class="preset" id="btn-custom-preset" data-denom="custom">Perso</button>
+            <div class="presets presets-6" role="group" aria-label="Taux prédéfinis">
+              <button type="button" class="preset shiny-preset" data-denom="vanilla">Vanilla</button>
+              <button type="button" class="preset shiny-preset" data-denom="512">1/512</button>
+              <button type="button" class="preset shiny-preset is-active" data-denom="100">1/100</button>
+              <button type="button" class="preset shiny-preset" data-denom="50">1/50</button>
+              <button type="button" class="preset shiny-preset" data-denom="1">1/1</button>
+              <button type="button" class="preset shiny-preset" id="btn-custom-preset" data-denom="custom">Perso</button>
             </div>
 
             <div class="rate-input-wrap">
@@ -132,6 +154,9 @@
               <button type="button" class="preset rando-preset" data-rando-preset="ironmon">IronMON</button>
               <button type="button" class="preset rando-preset" id="btn-rando-custom" data-rando-preset="custom">Perso</button>
             </div>
+            <p id="rando-preset-desc" class="preset-desc" aria-live="polite">
+              Aucune modification de rencontres ou d’évolutions — taux shiny uniquement (100 % légal PKHeX).
+            </p>
 
             <div class="rando-seed-row">
               <input id="rando-seed" type="text" maxlength="32" value="SHINY-2026" aria-label="Seed du randomiseur" />
