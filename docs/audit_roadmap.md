@@ -106,7 +106,7 @@ Les actions sont classées par **urgence réelle** : d'abord ce qui protège l'u
 - **G2 GBC (`.gbc`, Or / Argent / Cristal) :**
   - **Évolutions par échange** (dont objets tenus : Cizayox, Steelix, Roigada, Hyporoi, Porygon2), **Starters**, **Sauvages**, **Dresseurs**, cumulable avec le patch taux shiny G2.
 
-### Lot R3 — G4 & G5 NDS en Streaming (`src/core/nds/narc.ts`)
+### Lot R3 — G4 & G5 NDS en Streaming (`src/core/nds/narc.ts`) *(Implémenté · v3.0-rc1)*
 - Parser **NitroFS FNT + FAT + NARC** via `File.slice()` (zéro chargement complet des ROMs de 128–512 Mo), ne lisant et ne réécrivant que les archives ciblées (`personal.narc`, `evo.narc`, `encdata.narc`, `trdata.narc`, `trpoke.narc` — chemins identiques dans toutes les langues).
 - **Évolutions par échange**, **Sauvages**, **Dresseurs** et **Starters** sur Platine, HGSS, Noir/Blanc et Noir 2/Blanc 2, combinés à l'export streaming `buildStreamingNdsBlob`.
 

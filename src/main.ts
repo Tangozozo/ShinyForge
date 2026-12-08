@@ -49,6 +49,11 @@ import {
   scanGbaRandomizerTables,
   type GbaRandomizerTables,
 } from './core/randomizer/gba.ts';
+import {
+  applyNdsRandomizerFromSlices,
+  indexNdsRandomizerNarcs,
+  type NdsRandomizerIndex,
+} from './core/randomizer/nds.ts';
 import { generateRandomSeedString } from './core/randomizer/rng.ts';
 import {
   isRandomizerActive,
@@ -157,6 +162,7 @@ let gb1Header: GbGen1Header | null = null;
 let gbRandoTables: GbRandomizerTables | null = null;
 let gbcAnalysis: GbcAnalysis | null = null;
 let ndsAnalysis: NdsAnalysis | null = null;
+let ndsRandoIndex: NdsRandomizerIndex | null = null;
 let ctrAnalysis: CtrAnalysis | null = null;
 let nxAnalysis: NxAnalysis | null = null;
 let currentDiagnostic: DiagnosticReport | null = null;
@@ -437,7 +443,8 @@ function updateRatePreview() {
   const showRando =
     isGb1 ||
     (loadedKind === 'gba' && Boolean(gbaAnalysis?.readyToPatch && gbaRandoTables)) ||
-    (loadedKind === 'gbc' && Boolean(gbcAnalysis?.readyToPatch && gbRandoTables));
+    (loadedKind === 'gbc' && Boolean(gbcAnalysis?.readyToPatch && gbRandoTables)) ||
+    (loadedKind === 'nds' && Boolean(ndsAnalysis?.readyToPatch && ndsRandoIndex));
   randoBlock.classList.toggle('hidden', !showRando);
   if (showRando) {
     randoScope.textContent =
@@ -445,7 +452,9 @@ function updateRatePreview() {
         ? 'G1 Game Boy · Randomiseur & QoL'
         : loadedKind === 'gbc'
           ? 'G2 GBC · QoL & Randomiseur'
-          : 'G3 GBA · Seed partageable';
+          : loadedKind === 'nds'
+            ? 'G4–G5 NDS · NARC streaming'
+            : 'G3 GBA · Seed partageable';
   }
   const randoCfg = readRandomizerConfig();
   syncRandoPresetButtons(randoCfg);
@@ -574,28 +583,61 @@ function updateRatePreview() {
       };
       romWarnings.classList.add('hidden');
     } else if (loadedBytes && loadedNdsHeader && loadedKind === 'nds' && ndsAnalysis?.readyToPatch) {
-      if (ndsAnalysis.arm9Compressed && ndsAnalysis.mode !== 'inplace-counters') {
-        // Offload heavy BLZ recompression to Web Worker so SoulSilver/BW never freeze the UI
+      const wantNdsRando = Boolean(ndsRandoIndex && loadedFile && isRandomizerActive(randoCfg));
+      const needAsync =
+        (ndsAnalysis.arm9Compressed && ndsAnalysis.mode !== 'inplace-counters') || wantNdsRando;
+      if (needAsync) {
         btnExportRom.disabled = true;
-        btnExportRom.textContent = 'Recompression BLZ en cours…';
+        btnExportRom.textContent = wantNdsRando
+          ? 'Patch ARM9 + NARCs en cours…'
+          : 'Recompression BLZ en cours…';
         const hdrSnap = loadedNdsHeader;
         const arm9Snap = loadedBytes;
         const anSnap = ndsAnalysis;
-        void runInWorker({
-          op: 'patch-nds',
-          headerBytes: hdrSnap,
-          arm9Raw: arm9Snap,
-          analysis: anSnap,
-          denom: clamped,
-          options: { unlockShinyLocks },
-        })
-          .catch(() => patchNdsArm9(hdrSnap, arm9Snap, anSnap, clamped, { unlockShinyLocks }))
-          .then((res) => {
+        const fileSnap = loadedFile;
+        const randoIdxSnap = ndsRandoIndex;
+        const arm9Promise =
+          anSnap.arm9Compressed && anSnap.mode !== 'inplace-counters'
+            ? runInWorker({
+                op: 'patch-nds',
+                headerBytes: hdrSnap,
+                arm9Raw: arm9Snap,
+                analysis: anSnap,
+                denom: clamped,
+                options: { unlockShinyLocks },
+              }).catch(() => patchNdsArm9(hdrSnap, arm9Snap, anSnap, clamped, { unlockShinyLocks }))
+            : Promise.resolve(patchNdsArm9(hdrSnap, arm9Snap, anSnap, clamped, { unlockShinyLocks }));
+        const randoPromise =
+          wantNdsRando && randoIdxSnap && fileSnap
+            ? applyNdsRandomizerFromSlices(
+                randoIdxSnap,
+                async (s, e) => new Uint8Array(await fileSnap.slice(s, e).arrayBuffer()),
+                randoCfg
+              )
+            : Promise.resolve(null);
+
+        void Promise.all([arm9Promise, randoPromise])
+          .then(([res, rRes]) => {
             if (seq !== patchRenderSeq) return;
+            const allHunks = rRes ? [...res.hunks, ...rRes.hunks] : res.hunks;
+            if (rRes) {
+              const parts: string[] = [];
+              if (rRes.summary.tradeEvosFixed > 0) parts.push(`${rRes.summary.tradeEvosFixed} évo(s) échange`);
+              if (rRes.summary.catchRatesRaised > 0) parts.push(`${rRes.summary.catchRatesRaised} taux capture`);
+              if (rRes.summary.abilitiesChanged > 0) parts.push(`${rRes.summary.abilitiesChanged} talents`);
+              if (rRes.summary.trainerMonsChanged > 0) parts.push(`${rRes.summary.trainerMonsChanged} dresseurs`);
+              randoSummary.textContent =
+                parts.length > 0
+                  ? `NDS Randomiseur (seed ${randoCfg.seed}) : ${parts.join(' · ')}.`
+                  : 'Aucune archive NARC modifiée pour ces options.';
+              randoSummary.classList.remove('hidden');
+              if (rRes.spoilerLog) btnExportSpoiler.classList.remove('hidden');
+            }
             currentPatch = {
               kind: 'nds',
               ipsPatch: null,
-              hunks: res.hunks,
+              spoilerLog: rRes?.spoilerLog ?? null,
+              hunks: allHunks,
               stub: res.stub,
               targetDenominator: clamped,
             };
@@ -786,6 +828,7 @@ async function handleFile(file: File) {
   gbRandoTables = null;
   gbcAnalysis = null;
   ndsAnalysis = null;
+  ndsRandoIndex = null;
   ctrAnalysis = null;
   nxAnalysis = null;
   romWarnings.classList.add('hidden');
@@ -911,11 +954,13 @@ async function handleFile(file: File) {
       } catch {
         ndsAnalysis = analyzeNdsArm9(header, arm9Buf);
       }
-      const overlayTable = await loadNdsOverlayTableFromSlices(
-        hdrBuf,
-        file.size,
-        async (start, end) => new Uint8Array(await file.slice(start, end).arrayBuffer())
-      );
+      const readNdsSlice = async (start: number, end: number) =>
+        new Uint8Array(await file.slice(start, end).arrayBuffer());
+      const [overlayTable, randoIdx] = await Promise.all([
+        loadNdsOverlayTableFromSlices(hdrBuf, file.size, readNdsSlice),
+        indexNdsRandomizerNarcs(hdrBuf, header.gameCode, file.size, readNdsSlice),
+      ]);
+      ndsRandoIndex = randoIdx;
       const overlayCount = overlayTable?.entries.length ?? 0;
 
       const { arm9Compressed, isShinyOffset, officialHook, rerollSites, pluginMatch, warnings } = ndsAnalysis;

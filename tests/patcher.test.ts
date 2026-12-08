@@ -66,6 +66,10 @@ import {
   isValidGen3Species,
   scanGbaRandomizerTables,
 } from '../src/core/randomizer/gba.ts';
+import {
+  applyNdsRandomizerFromSlices,
+  indexNdsRandomizerNarcs,
+} from '../src/core/randomizer/nds.ts';
 import { SeededRng } from '../src/core/randomizer/rng.ts';
 import { matchRandomizerPreset, RANDOMIZER_PRESETS } from '../src/core/randomizer/types.ts';
 
@@ -1413,4 +1417,186 @@ test('Lot R2 Randomizer (G1 GB & G2 GBC): trade evos, catch rate, G1 wilds (no M
   assert.equal(g2Res.patched[0x6201], 37);
   assert.equal(g2Res.patched[0x6210], 0x01);
   assert.equal(g2Res.patched[0x6211], 37);
+});
+
+// Build a valid minimal NARC archive from raw subfile buffers
+function buildFixtureNarc(subfiles: Uint8Array[]): Uint8Array {
+  const btafSize = 12 + subfiles.length * 8;
+  const btnfSize = 16;
+  let dataSize = 0;
+  for (const s of subfiles) dataSize += s.length;
+  const gmifSize = 8 + dataSize;
+  const totalSize = 16 + btafSize + btnfSize + gmifSize;
+
+  const out = new Uint8Array(totalSize);
+  const v = new DataView(out.buffer);
+  const writeTag = (off: number, tag: string) => {
+    for (let i = 0; i < 4; i++) out[off + i] = tag.charCodeAt(i);
+  };
+  writeTag(0, 'NARC');
+  v.setUint16(4, 0xfffe, true);
+  v.setUint16(6, 0x0100, true);
+  v.setUint32(8, totalSize, true);
+  v.setUint16(12, 16, true);
+  v.setUint16(14, 3, true);
+
+  // BTAF
+  writeTag(16, 'BTAF');
+  v.setUint32(20, btafSize, true);
+  v.setUint32(24, subfiles.length, true);
+  let cursor = 0;
+  for (let i = 0; i < subfiles.length; i++) {
+    v.setUint32(28 + i * 8, cursor, true);
+    cursor += subfiles[i].length;
+    v.setUint32(28 + i * 8 + 4, cursor, true);
+  }
+
+  // BTNF
+  const btnfOff = 16 + btafSize;
+  writeTag(btnfOff, 'BTNF');
+  v.setUint32(btnfOff + 4, btnfSize, true);
+
+  // GMIF
+  const gmifOff = btnfOff + btnfSize;
+  writeTag(gmifOff, 'GMIF');
+  v.setUint32(gmifOff + 4, gmifSize, true);
+  let pos = gmifOff + 8;
+  for (const s of subfiles) {
+    out.set(s, pos);
+    pos += s.length;
+  }
+  return out;
+}
+
+test('Lot R3 Randomizer (NDS G4/G5): NitroFS FNT/FAT/NARC streaming patches evo, personal & trainers', async () => {
+  // Build 4 Platinum NARCs: personal, evo, trdata, trpoke
+  const personalSubs: Uint8Array[] = [new Uint8Array(44)];
+  for (let sp = 1; sp <= 10; sp++) {
+    const p = new Uint8Array(44);
+    p.set([50, 50, 50, 50, 50, 50, 0, 0, 20], 0); // catchRate=20
+    p[22] = 65; // ability1
+    p[23] = 0;
+    personalSubs.push(p);
+  }
+  const personalNarc = buildFixtureNarc(personalSubs);
+
+  const evoSub0 = new Uint8Array(42);
+  const evoSub1 = new Uint8Array(42);
+  const ev1 = new DataView(evoSub1.buffer);
+  ev1.setUint16(0, 5, true); // EVO_TRADE -> lvl 37
+  ev1.setUint16(4, 65, true);
+  ev1.setUint16(6, 6, true); // EVO_TRADE_ITEM -> lvl 35
+  ev1.setUint16(10, 212, true);
+  const evoNarc = buildFixtureNarc([evoSub0, evoSub1]);
+
+  const trDataSub0 = new Uint8Array(20);
+  const trDataSub1 = new Uint8Array(20);
+  trDataSub1[0] = 0; // flags = 0
+  trDataSub1[3] = 2; // partyCount = 2
+  const trDataNarc = buildFixtureNarc([trDataSub0, trDataSub1]);
+
+  const trPokeSub0 = new Uint8Array(8);
+  const trPokeSub1 = new Uint8Array(16);
+  const tpv = new DataView(trPokeSub1.buffer);
+  tpv.setUint16(2, 20, true); // lvl 20
+  tpv.setUint16(4, 25, true); // Pikachu
+  tpv.setUint16(10, 25, true); // lvl 25
+  tpv.setUint16(12, 1, true); // Bulbasaur
+  const trPokeNarc = buildFixtureNarc([trPokeSub0, trPokeSub1]);
+
+  // Build NitroFS FNT with `poketool/personal/{pl_personal.narc,evo.narc}` and `poketool/trainer/{trdata.narc,trpoke.narc}`
+  // Directories: 0=root -> 1=poketool -> 2=personal (files 0,1), 3=trainer (files 2,3)
+  const fnt = new Uint8Array(0x200);
+  const fv = new DataView(fnt.buffer);
+  const writeDirSub = (dirIdx: number, subOff: number, firstFileId: number, parentOrCount: number) => {
+    fv.setUint32(dirIdx * 8, subOff, true);
+    fv.setUint16(dirIdx * 8 + 4, firstFileId, true);
+    fv.setUint16(dirIdx * 8 + 6, parentOrCount, true);
+  };
+  const writeSubDir = (off: number, name: string, id: number): number => {
+    fnt[off] = 0x80 | name.length;
+    for (let i = 0; i < name.length; i++) fnt[off + 1 + i] = name.charCodeAt(i);
+    fv.setUint16(off + 1 + name.length, 0xf000 | id, true);
+    return off + 3 + name.length;
+  };
+  const writeSubFile = (off: number, name: string): number => {
+    fnt[off] = name.length;
+    for (let i = 0; i < name.length; i++) fnt[off + 1 + i] = name.charCodeAt(i);
+    return off + 1 + name.length;
+  };
+
+  writeDirSub(0, 0x40, 0, 4); // 4 dirs total
+  writeDirSub(1, 0x60, 0, 0xf000);
+  writeDirSub(2, 0x90, 0, 0xf001);
+  writeDirSub(3, 0xd0, 2, 0xf001);
+
+  writeSubDir(0x40, 'poketool', 1);
+  let p = writeSubDir(0x60, 'personal', 2);
+  writeSubDir(p, 'trainer', 3);
+  p = writeSubFile(0x90, 'pl_personal.narc');
+  writeSubFile(p, 'evo.narc');
+  p = writeSubFile(0xd0, 'trdata.narc');
+  writeSubFile(p, 'trpoke.narc');
+
+  // Assemble synthetic .nds image
+  const rom = new Uint8Array(0x10000);
+  const rv = new DataView(rom.buffer);
+  const fntOff = 0x1000;
+  const fatOff = 0x2000;
+  const f0Off = 0x3000;
+  const f1Off = f0Off + personalNarc.length;
+  const f2Off = f1Off + evoNarc.length;
+  const f3Off = f2Off + trDataNarc.length;
+
+  rv.setUint32(0x40, fntOff, true);
+  rv.setUint32(0x44, fnt.length, true);
+  rv.setUint32(0x48, fatOff, true);
+  rv.setUint32(0x4c, 32, true); // 4 FAT entries
+
+  rom.set(fnt, fntOff);
+  const fatPairs = [
+    [f0Off, f1Off],
+    [f1Off, f2Off],
+    [f2Off, f3Off],
+    [f3Off, f3Off + trPokeNarc.length],
+  ];
+  fatPairs.forEach(([s, e], i) => {
+    rv.setUint32(fatOff + i * 8, s, true);
+    rv.setUint32(fatOff + i * 8 + 4, e, true);
+  });
+  rom.set(personalNarc, f0Off);
+  rom.set(evoNarc, f1Off);
+  rom.set(trDataNarc, f2Off);
+  rom.set(trPokeNarc, f3Off);
+
+  const readSlice = async (s: number, e: number) => rom.slice(s, e);
+  const idx = await indexNdsRandomizerNarcs(rom.subarray(0, 0x200), 'CPUF', rom.length, readSlice);
+  assert.ok(idx);
+  assert.ok(idx.personal && idx.evo && idx.trdata && idx.trpoke);
+
+  const res = await applyNdsRandomizerFromSlices(idx, readSlice, {
+    ...RANDOMIZER_PRESETS.chaos,
+    seed: 'PLAT-NARC',
+    trainerLevelBoostPct: 20,
+  });
+
+  assert.equal(res.summary.tradeEvosFixed, 2);
+  assert.equal(res.summary.catchRatesRaised, 10);
+  assert.equal(res.summary.abilitiesChanged, 10);
+  assert.equal(res.summary.trainerMonsChanged, 2);
+  assert.equal(res.hunks.length, 3); // evo + personal + trpoke
+  assert.match(res.spoilerLog, /PLAT-NARC/);
+
+  // Verify evo.narc patch converted EVO_TRADE -> EVO_LEVEL (4) lvl 37
+  const evoHunk = res.hunks.find((h) => h.offset === f1Off)!;
+  const evoSubOff = evoHunk.after.length - 42;
+  const evAfter = new DataView(evoHunk.after.buffer, evoHunk.after.byteOffset + evoSubOff);
+  assert.equal(evAfter.getUint16(0, true), 4);
+  assert.equal(evAfter.getUint16(2, true), 37);
+
+  // Verify trpoke.narc boosted level 20 -> 24
+  const tpHunk = res.hunks.find((h) => h.offset === f3Off)!;
+  const tpSubOff = tpHunk.after.length - 16;
+  const tpAfter = new DataView(tpHunk.after.buffer, tpHunk.after.byteOffset + tpSubOff);
+  assert.equal(tpAfter.getUint16(2, true), 24);
 });

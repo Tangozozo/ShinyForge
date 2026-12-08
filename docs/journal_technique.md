@@ -204,6 +204,12 @@ Suite de tests automatisés : **8 / 8 tests unitaires validés (`npm.cmd test`)*
 - **Moteur G1 & G2 (`src/core/randomizer/gb.ts`) :** détection automatique des ROMs G1 (masque le bloc taux shiny et passe en mode Randomiseur & QoL), table exacte des 151 IDs internes G1 (zéro MissingNo), conversion in-place des 4 évolutions par échange G1 et des 10 évolutions par échange/objet G2 vers Niveau 37, taux de capture minimum, sauvages G1 et recalcul du checksum global `0x014E`.
 - **Qualité :** **30 / 30 tests verts** (`tests/patcher.test.ts` + `tests/smoke.test.ts`), `tsc --noEmit` et `vite build` sans erreur.
 
+### 8.2 Lot R3 — G4 & G5 NDS en Streaming (NitroFS FNT/FAT + NARC)
+- **Modules :** `src/core/nds/narc.ts` (indexation NitroFS FNT+FAT + parser NARC `BTAF`/`BTNF`/`GMIF` via `File.slice()`, plafond 16 Mo/NARC) et `src/core/randomizer/nds.ts` (chemins NitroFS multi-langues pour DP, Platine, HGSS, BW1 et BW2).
+- **Patching NARC en place (zéro chargement de 512 Mo) :** les archives `evo`, `personal` et `trpoke` sont modifiées à taille constante puis réinjectées par `buildStreamingNdsBlob` en même temps que le patch ARM9 shiny (évolutions échange/beauté → niv. 35–37 / bonheur, taux capture, talents sans Garde Mystik / Absentéisme / Début Calme / Défaitiste, dresseurs + boost niveau, Spoiler Log `.txt`).
+- **Qualité :** **31 / 31 tests verts**, `tsc --noEmit` et `vite build` sans erreur.
+
+
 
 
 
