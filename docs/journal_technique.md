@@ -215,6 +215,20 @@ Suite de tests automatisés : **8 / 8 tests unitaires validés (`npm.cmd test`)*
 - **Profils 1-clic & partage SoulLink (`v3.1`) :** bandeau **Réglage automatique (1 clic)** (*Shasse Légale · Vanilla+ Solo · Nuzlocke / SoulLink · Chaos Fun · Kaizo IronMON +40 %*) avec prévisualisation explicative au survol/focus et au clic, presets taux shiny recalibrés (`Vanilla · 1/512 · 1/100 · 1/50 · 1/1 · Perso`), et **Settings String partageable** (`SF3:<taux>:<preset|flags>:<seed>`).
 - **Sauvages NDS & G2 GBC (`v3.2`) :** randomisation in-place des rencontres sauvages sur **NDS** via `encdata.narc` (DPPl 424 o/zone, HGSS 196 o/zone, BW/BW2 232 o × saisons) et **G2 GBC** via les tables d'herbes contiguës de 47 octets (`JohtoGrassWildMons` / `KantoGrassWildMons`, 21 slots/zone), avec support `similar-bst` (±15 %) et `noLegendariesInWilds`. **34 / 34 tests verts**.
 
+---
+
+## 9. v4.0 — Transformation Qualité, Sécurité P0 & Preuves Machine (VM)
+
+### 9.1 Phase 0 — Urgences P0 & Vérité Produit
+- **`normalizeHunks` unique (`src/core/hunks.ts`) :** tri, rejet des chevauchements et fusion des hunks contigus partagés par IPS, BPS, IPS32 et streaming NDS, fermant le bug de frontière `0x454F45`/`0x454F46` (`EOF`).
+- **Stub GBA durci & plugin `pokeemerald` fail-closed :** suppression de la dépendance `r9` (`str r4, [sp, #0x28]`), paramétrage `{ rBase, rBoxMon, rOut, otIdSpOffset }`, restauration de la post-condition `rOut = OTID` (sans écraser `r0..r2` grâce à `pop {r3}; mov lr, r3`), mot magique `SFv1`, et rejet fail-closed des allocations GCC incompatibles.
+- **`safeStorage` & promesse honnête :** encapsulation `try/catch` de `localStorage` (`src/core/storage.ts`), validation entière dans `computeRerollPlan`, seuil dynamique par génération dans l'UI, badge `Expérimental` sur Switch et avertissement jeu en ligne / GTS / HOME.
+
+### 9.2 Phase 1 — VM de Stubs, Tests Différentiels & Monte-Carlo
+- **VMs zéro dépendance (`tests/vm/thumb-vm.ts` & `tests/vm/sm83-vm.ts`) :** exécution dynamique des **vrais octets machine** générés par nos assembleurs (GBA ARMv4T vanilla + GCC `rBase=r3`, NDS G4 `BoxPokemon_InitWith`, NDS G5 `CalcPID` avec préservation genre/talent et shiny-locks, G2 GBC SM83 sauvages + œufs).
+- **Preuve différentielle & statistique (`tests/vm-stubs.test.ts`) :** correspondance bit-à-bit sur 1 000 seeds entre la VM Thumb-1 et `simulateG3Method1Encounter`, Monte-Carlo sur 80 000 tirages GBA et 40 000 tirages GBC dans `±3,5σ`, vérification du contrat AAPCS (`r4–r11`, `sp`, `lr`) et décodeur ARM11/AArch64 vérifiant l'intégrité de `IsRareColor < 16`. La VM a immédiatement détecté et permis de corriger un bug d'épilogue `pop {r0}` sur la variante GCC `rOut=r0`.
+- **CLI de validation locale (`scripts/validate-rom.ts`, `npm run validate:rom`) :** calcule SHA-1/SHA-256, patche en mémoire et exécute le stub en VM sur un dump personnel local, puis formate une ligne Markdown prête pour `docs/validation.md`. **41 / 41 tests verts**.
+
 
 
 

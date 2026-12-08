@@ -197,8 +197,8 @@ export function assembleGbaRerollStub(
   emit16(0x48, 0x6005 | (rBoxMon << 3), `str r5, [r${rBoxMon}, #0]`, 'done: écrit boxMon->personality');
   emit16(0x4a, 0x1c20 | rOut, `mov r${rOut}, r4`, `restaure r${rOut} = OTID (post-condition)`);
   emit16(0x4c, 0xbc70, 'pop {r4-r6}');
-  emit16(0x4e, 0xbc01, 'pop {r0}');
-  emit16(0x50, 0x4686, 'mov lr, r0', 'restaure lr');
+  emit16(0x4e, 0xbc08, 'pop {r3}');
+  emit16(0x50, 0x469e, 'mov lr, r3', 'restaure lr sans écraser r0..r2');
   emit16(0x52, encodeLdrPc(3, 0x52, poolRet), `ldr r3, =0x${returnThumbAddr.toString(16)}`);
   emit16(0x54, 0x4718, 'bx r3', 'retour dans CreateBoxMon');
   emit16(0x56, 0x4718, 'bx r3', '_bx_r3 (veneer ARMv4T)');
