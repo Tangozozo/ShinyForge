@@ -155,30 +155,95 @@ input:focus-visible,
   border-color: var(--ink);
 }
 
-/* Main two-column split */
+/* Player-first centered workspace */
 .shell {
   flex: 1;
-  display: grid;
-  grid-template-columns: 410px minmax(0, 1fr);
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px 20px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
 }
 
 .rail {
-  border-right: 1px solid var(--rule);
-  background: var(--paper-elevated);
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: start;
 }
 
 .block {
-  padding: 20px 24px;
-  border-bottom: 1px solid var(--rule);
+  padding: 22px 24px;
+  background: var(--paper-elevated);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+
+.block-rom,
+.block-actions {
+  grid-column: 1 / -1;
+}
+
+.rail:has(#rando-block.hidden) > .block:not(.block-rom):not(.block-actions) {
+  grid-column: 1 / -1;
 }
 
 .block-actions {
-  border-bottom: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
+}
+
+/* Collapsible Guides & Technical Inspector drawer */
+.sheet-drawer {
+  background: var(--paper-elevated);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.sheet-drawer-summary {
+  list-style: none;
+  padding: 14px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  user-select: none;
+  transition: background 120ms ease;
+}
+
+.sheet-drawer-summary::-webkit-details-marker {
+  display: none;
+}
+
+.sheet-drawer-summary::before {
+  content: '▸';
+  margin-right: 8px;
+  color: var(--ink-muted);
+  transition: transform 140ms ease;
+}
+
+.sheet-drawer[open] .sheet-drawer-summary::before {
+  content: '▾';
+}
+
+.sheet-drawer-summary:hover {
+  background: var(--paper-inset);
+}
+
+.sheet-drawer[open] .sheet-drawer-summary {
+  border-bottom: 1px solid var(--rule);
+}
+
+.sheet-drawer .sheet {
+  min-height: 360px;
 }
 
 .block-head {
@@ -889,11 +954,10 @@ button:disabled {
   }
 
   .shell {
-    grid-template-columns: 1fr;
+    padding: 16px 14px 36px;
   }
 
   .rail {
-    border-right: 0;
-    border-bottom: 1px solid var(--rule);
+    grid-template-columns: 1fr;
   }
 }

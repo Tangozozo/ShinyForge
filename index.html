@@ -37,8 +37,8 @@
       </header>
 
       <main class="shell">
-        <aside class="rail">
-          <section class="block">
+        <div class="rail">
+          <section class="block block-rom">
             <div class="block-head">
               <h2>Cartouche ROM</h2>
               <span class="hint-inline">Fichier local uniquement</span>
@@ -202,9 +202,14 @@
               <p id="install-guide-body"></p>
             </details>
           </section>
-        </aside>
+        </div>
 
-        <section class="sheet">
+        <details class="sheet-drawer">
+          <summary class="sheet-drawer-summary">
+            <span>Guides d'installation (3DS / Switch) &amp; Inspecteur technique (ASM / Diff Hex)</span>
+            <span class="hint-inline">Optionnel · Avancé</span>
+          </summary>
+          <section class="sheet">
           <div class="sheet-bar">
             <div class="tabs" role="tablist">
               <button type="button" class="tab is-active" id="tab-btn-asm" data-tab="asm" role="tab" aria-selected="true">
@@ -394,6 +399,7 @@
             </article>
           </div>
         </section>
+        </details>
       </main>
     </div>
 
