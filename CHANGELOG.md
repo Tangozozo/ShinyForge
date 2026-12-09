@@ -2,6 +2,15 @@
 
 Toutes les évolutions notables de **ShinyForge** sont documentées dans ce fichier, selon le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnement sémantique ([SemVer](https://semver.org/)).
 
+## [5.1.0] — 2026-12-09
+### Stub GBA v6 (`Method_1` garanti + zéro freeze) & Validation terrain 11/11 ROMs
+- **Stub GBA v6 (`src/core/asm/thumb.ts`, `src/core/gba/patcher.ts`) :** remplacement de la boucle `bl Random()` par le LCG G3 inline en registres CPU (`mul r0, r2` + `add r0, r0, r3`, zéro accès RAM dans la boucle, ~140× plus rapide, zéro freeze en `1/1`), suivi d'une unique synchronisation matérielle post-VBlank (`REG_VCOUNT ∈ [170..185]`, ≤ 16 ms max, ≥ 203 scanlines avant VBlank) et écriture atomique de la graine exacte dans `gRngValue` (`0x03005D80` Émeraude / `0x03004F50` Rouge Feu). Élimine définitivement les VBlank splits `Method_2` / `Method_4` sur les starters et rencontres fixes.
+- **Validation émulateur mGBA + PKHeX (Pokémon Émeraude FR, `BPEF`) :** 6/6 shinies en `1/1` (Starter Poussifeu `Method_1` + Chenipotte, Zigzaton, Medhyena, Goélise, Nénupiot) 100 % légaux dans PKHeX, sans aucun freeze.
+- **Validation batch sur 11 vraies ROMs originales (G2 → G7, `11/11 ✓`) :** empreintes SHA-1 publiques ajoutées à `docs/validation.md` et support streaming `.3ds` (ExeFS + BLZ) ajouté à `scripts/validate-all.ts`.
+- **Correctifs terrain :**
+  - `findFreeSpace` GBA saute désormais automatiquement tout bloc `0xFF` référencé par un faux positif pointeur ROM (zéro avertissement parasite sur Émeraude FR).
+  - Service Worker PWA (`public/sw.js`) passé en *network-first* sur les navigations HTML pour que chaque déploiement s'applique immédiatement en ligne.
+
 ## [5.0.1] — 2026-12-09
 ### Correctifs Post-Audit v2.0
 - **Cohérence `docs/validation.md` :** clarification explicite de la ligne Émeraude FR (distinction stub v1–v3 validé émulateur vs stub v5 sans `r9` testé VM en attente de re-test mGBA) + colonnes SHA-1 / émulateur / date.
