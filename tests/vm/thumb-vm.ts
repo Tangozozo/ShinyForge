@@ -82,7 +82,7 @@ export class ThumbVm {
 
   readU16(addr: number): number {
     const a = addr >>> 0;
-    if (a === 0x04000006) return 0; // GBA REG_VCOUNT (scanline 0 in VM)
+    if (a === 0x04000006) return 175; // GBA REG_VCOUNT (inside post-VBlank safe window [170..185])
     if (a >= this.codeBase && a + 2 <= this.codeBase + this.code.length) {
       return this.codeView.getUint16(a - this.codeBase, true);
     }

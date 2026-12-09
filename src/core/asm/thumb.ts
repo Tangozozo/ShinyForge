@@ -191,14 +191,15 @@ export function assembleGbaRerollStub(
   emit16(0x30, encodeCondBranch(0xd0, 0x30, doneOff), 'beq done', 'plus de relances');
   emit16(0x32, 0x3e01, 'sub r6, #1');
 
-  // Wait for early GBA display scanline (REG_VCOUNT < 24, >= 136 scanlines / ~167k cycles before VBlank at 160)
-  // so VBlankIntr never fires during CreateBoxMon's ~20 SetBoxMonData calls between PID and IVs (guarantees Method 1).
+  // Wait for post-VBlank window (REG_VCOUNT in [170..185], right after VBlank at 160):
+  // leaves 203..218 full scanlines (~250k..268k cycles) before the next VBlank at 160,
+  // enough for CreateBoxMon's entire SetBoxMonData + IV1 + IV2 sequence (eliminates Method 2 & Method 4).
   emit16(0x34, 0x2004, 'mov r0, #4');
   emit16(0x36, 0x0600, 'lsl r0, r0, #24', 'r0 = 0x04000000 (GBA I/O)');
   emit16(waitVcountOff, 0x88c1, 'ldrh r1, [r0, #6]', 'wait_vcount: r1 = REG_VCOUNT');
-  emit16(0x3a, 0x2918, 'cmp r1, #24', 'fenêtre sûre avant VBlank (160)');
-  emit16(0x3c, encodeCondBranch(0xd2, 0x3c, waitVcountOff), 'bcs wait_vcount', 'attend scanline < 24');
-  emit16(0x3e, 0x46c0, 'nop', 'alignement pool');
+  emit16(0x3a, 0x39aa, 'sub r1, #170', 'fenêtre post-VBlank [170..185]');
+  emit16(0x3c, 0x2910, 'cmp r1, #16', '>= 203 scanlines avant VBlank (160)');
+  emit16(0x3e, encodeCondBranch(0xd2, 0x3e, waitVcountOff), 'bcs wait_vcount', 'attend scanline 170..185');
 
   emit16(0x40, encodeLdrPc(3, 0x40, poolRand), `ldr r3, =0x${randomThumbAddr.toString(16)}`);
   emitBL(0x42, bxR3Off, 'bl _bx_r3', 'Random() -> PID bas');

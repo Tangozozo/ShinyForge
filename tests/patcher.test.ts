@@ -1842,7 +1842,8 @@ test('Phase 0 P0: IPS adjacent 0x454F45/0x454F46 EOF regression, fail-closed GBA
   const goodRes = patchGbaRom(goodRom, analyzeGbaRom(goodRom), 100);
   const sv = new DataView(goodRes.stub.bytes.buffer, goodRes.stub.bytes.byteOffset);
   assert.equal(sv.getUint16(0x16, true), 0x940a); // str r4, [sp, #0x28]
-  assert.equal(sv.getUint16(0x3a, true), 0x2918); // cmp r1, #24 (VBlank-safe window)
+  assert.equal(sv.getUint16(0x3a, true), 0x39aa); // sub r1, #170 (post-VBlank window [170..185])
+  assert.equal(sv.getUint16(0x3c, true), 0x2910); // cmp r1, #16
   assert.equal(sv.getUint16(0x56, true), 0x1c21); // mov r1, r4 (restores r1 = OTID)
   assert.equal(sv.getUint32(GBA_STUB_POOL_MAGIC, true), GBA_STUB_MAGIC);
   assert.equal(analyzeGbaRom(goodRes.patched).alreadyPatched, true);
