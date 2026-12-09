@@ -18,7 +18,7 @@ const COMPAT_BY_CODE: Record<string, CompatEntry> = {
   CPUF: { id: 'CPUF', label: 'Pokémon Platine (FR)', tier: 'validated-emulator', note: 'Validé émulateur + VM Thumb' },
   IPGF: { id: 'IPGF', label: 'Pokémon SoulSilver (FR)', tier: 'validated-emulator', note: 'Validé émulateur (BLZ in-place)' },
   IRAF: { id: 'IRAF', label: 'Pokémon Blanc (FR)', tier: 'validated-emulator', note: 'Validé émulateur + VM Thumb' },
-  IRDF: { id: 'IRDF', label: 'Pokémon Blanc 2 (FR)', tier: 'verified-readonly', note: 'Vérifié BLZ in-place + CalcPID' },
+  IRDF: { id: 'IRDF', label: 'Pokémon Blanc 2 (FR)', tier: 'validated-emulator', note: 'Validé émulateur + PKHeX (BLZ in-place)' },
   // G6–G7 3DS Title IDs
   '0004000000055d00': { id: '0004000000055d00', label: 'Pokémon X', tier: 'validated-emulator', note: 'Validé émulateur (code.ips)' },
   '000400000011c400': { id: '000400000011c400', label: 'Pokémon Rubis Oméga', tier: 'validated-emulator', note: 'Validé émulateur (code.ips)' },
