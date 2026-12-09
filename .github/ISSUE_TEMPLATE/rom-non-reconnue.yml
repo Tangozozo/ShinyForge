@@ -1,0 +1,40 @@
+name: ROM non reconnue / Compatibilité
+description: Signaler une ROM officielle ou un ROM hack non reconnu en utilisant le rapport diagnostic anonyme de ShinyForge.
+title: "[Compat] "
+labels: ["compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Important :** ne joins **jamais** de fichier ROM, BIOS ou clé. Colle uniquement le **rapport diagnostic anonyme** généré par ShinyForge.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Plateforme
+      options:
+        - G1 / G2 (GB / GBC)
+        - G3 (GBA)
+        - G4 / G5 (NDS)
+        - G6 / G7 (3DS)
+        - G8 / G9 (Switch 1 NSO0)
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Jeu, langue & version / ROM hack
+      placeholder: "Ex. Pokémon Émeraude FR (rév. 1) ou Radical Red v4.1"
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostic
+    attributes:
+      label: Rapport diagnostic anonyme (bouton « Copier le rapport anonyme »)
+      placeholder: "Colle ici le bloc Markdown généré par ShinyForge (SHA-256, taille, résultat des scanners)…"
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Informations complémentaires (émulateur / console, patchs déjà appliqués)
+      required: false

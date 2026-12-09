@@ -7,6 +7,7 @@
   <img src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
   <img src="https://img.shields.io/badge/100%25_Client--Side-Zero_Backend-16181D?style=flat-square" alt="100% Client-Side" />
   <img src="https://img.shields.io/badge/Générations-G1_→_G9-E09132?style=flat-square" alt="G1 to G9" />
+  <a href="https://github.com/Tangozozo/ShinyForge/actions/workflows/ci-deploy.yml"><img src="https://github.com/Tangozozo/ShinyForge/actions/workflows/ci-deploy.yml/badge.svg" alt="CI & Deploy" /></a>
   <img src="https://img.shields.io/badge/Tests-46%2F46_Passing-2EA043?style=flat-square" alt="Tests Passing" />
   <a href="https://tangozozo.github.io/ShinyForge/"><img src="https://img.shields.io/badge/Demo-GitHub_Pages-16181D?style=flat-square" alt="Live Demo" /></a>
 </p>
@@ -58,7 +59,8 @@ $$R = \text{round}\left(\frac{\ln(1 - 1/K)}{\ln(1 - p_0)}\right)$$
 L'intégralité de la démarche d'ingénierie, des obstacles rencontrés lors des tests réels en émulateur et de leurs résolutions est disponible en deux formats :
 - **Dossier technique complet (Markdown) :** [`docs/journal_technique.md`](docs/journal_technique.md)
 - **Dossier technique exporté (PDF A4) :** [`docs/ShinyForge_Journal_Technique.pdf`](docs/ShinyForge_Journal_Technique.pdf)
-- **Audit & Roadmap initiale :** [`docs/audit_roadmap.md`](docs/audit_roadmap.md)
+- **Audit & Roadmap :** [`docs/audit_roadmap.md`](docs/audit_roadmap.md)
+- **Gouvernance & Sécurité :** [`CHANGELOG.md`](CHANGELOG.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`SECURITY.md`](SECURITY.md) · [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
 
 ### Synthèse des défis techniques résolus en émulateur
 

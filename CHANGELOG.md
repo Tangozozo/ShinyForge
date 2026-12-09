@@ -1,0 +1,35 @@
+# Changelog
+
+Toutes les évolutions notables de **ShinyForge** sont documentées dans ce fichier, selon le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnement sémantique ([SemVer](https://semver.org/)).
+
+## [4.3.0] — 2026-12-09
+### Sécurité & Gouvernance GitHub (Phase 3)
+- Épinglage par SHA complet de toutes les GitHub Actions (`ci-deploy.yml`, `codeql.yml`).
+- Ajout de `.github/dependabot.yml` (`npm` + `github-actions`), `.github/workflows/codeql.yml`, `npm audit --audit-level=high` et `--experimental-test-coverage` en CI.
+- Alignement `package.json` (`shinyforge@4.3.0`, `engines.node >= 22.18`) + `.nvmrc` (`24`).
+- Ajout de `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, templates d'issues (`rom-non-reconnue.yml`, `bug-report.yml`), `PULL_REQUEST_TEMPLATE.md` et `public/_headers`.
+- Durcissement CSP `img-src 'self'` (retrait de `data:` inutilisé).
+
+## [4.2.0] — 2026-12-09
+### Robustesse Binaire & Property/Fuzz Testing (Phase 2)
+- Ajout de `tests/property-fuzz.test.ts` : tests de propriétés déterministes (200 IPS, 100 BPS + CRC-32, 100 BLZ *in-place*, 120 LZ4 à back-references) et fuzzer structuré sur 600 en-têtes valides mutés (GBA, GBC, NDS/NARC, 3DS, Switch).
+- Garde-fou `findRomPointerIntoRange` sur le bloc `0xFF` candidat GBA, `readAsciiDiagnostic` (`\xNN`), plafond LZ4 adaptatif (`64 Mo` sur appareils `<= 4 Go`) et clarification UI 3DS (Charme Chroma / Masuda).
+
+## [4.1.0] — 2026-12-08
+### VM de Stubs & Preuves Machine (Phase 1)
+- VMs zéro dépendance `tests/vm/thumb-vm.ts` (ARMv4T/ARM9 Thumb-1) et `tests/vm/sm83-vm.ts` (Sharp SM83) exécutant les vrais octets machine émis pour GBA, NDS G4/G5 et G2 GBC.
+- Tests différentiels bit-à-bit sur 1 000 seeds, Monte-Carlo (80 000 tirages GBA + 40 000 tirages GBC dans `±3,5σ`) et décodeur ARM11/AArch64 (`tests/vm-stubs.test.ts`).
+- Correction d'un bug d'épilogue GBA sur la variante GCC `rOut=r0` (`pop {r3}; mov lr, r3`) détecté par la VM.
+- Ajout du CLI local `npm run validate:rom -- <chemin-rom> [taux]` (`scripts/validate-rom.ts`).
+
+## [4.0.0] — 2026-12-08
+### Urgences P0 & Vérité Produit (Phase 0)
+- `normalizeHunks` unique (`src/core/hunks.ts`) partagé par IPS, BPS, IPS32 et streaming NDS, fermant le bug de frontière IPS `0x454F45`/`0x454F46` (`EOF`).
+- Durcissement du stub GBA (suppression de la dépendance `r9` via `str r4, [sp, #0x28]`, restauration `rOut = OTID`, mot magique `SFv1`) et refus fail-closed sur `gba-pokeemerald.ts`.
+- Protection `safeStorage` (`src/core/storage.ts`), validation entière dans `computeRerollPlan`, seuil dynamique par génération, badge `Expérimental` sur Switch et avertissement jeu en ligne / GTS / HOME.
+
+## [3.0.0 – 3.2.0] — 2026-12-08
+- Randomiseur & QoL 100 % navigateur (G1 → G5) : PRNG déterministe, profils 1-clic (*Shasse · Vanilla+ · Nuzlocke/SoulLink · Chaos · IronMON*), Settings String partageable (`SF3:`), Spoiler Log `.txt`, sauvages NDS (`encdata.narc`) et G2 GBC (47 o), refonte UI orientée joueur.
+
+## [1.0.0 – 2.0.0] — 2026-12-07
+- Patcher de taux shiny légal G2 → G9 (GBC SM83, GBA ARMv4T, NDS G4/G5 + BLZ *in-place* + streaming `File.slice`, 3DS ARM11 → `code.ips`, Switch 1 NSO0/LZ4/AArch64 → IPS32/`.pchtxt`), registre de plugins ROM hacks, BPS v1, Web Worker typé, simulateurs `legality.ts` et smoke tests CSP/WCAG.

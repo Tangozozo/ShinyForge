@@ -1,0 +1,32 @@
+name: Rapport de bug
+description: Signaler un comportement inattendu dans l'interface, un patch ou le randomiseur.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "**Rappel :** ne partage jamais de fichier ROM ou de clé propriétaire."
+  - type: input
+    id: env
+    attributes:
+      label: Navigateur / Émulateur / Console
+      placeholder: "Ex. Firefox 132 + mGBA 0.10.3 (Windows 11)"
+    validations:
+      required: true
+  - type: input
+    id: config
+    attributes:
+      label: Code config (Settings String SF3/SF4) ou taux cible
+      placeholder: "Ex. SF3:100:nuzlocke:DUO-2026"
+  - type: textarea
+    id: steps
+    attributes:
+      label: Étapes pour reproduire & comportement observé
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Comportement attendu
+    validations:
+      required: true

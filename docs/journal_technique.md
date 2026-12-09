@@ -234,6 +234,11 @@ Suite de tests automatisés : **8 / 8 tests unitaires validés (`npm.cmd test`)*
 - **Fuzzing structuré (600 entrées) :** génération d'en-têtes valides GBA, GBC, NDS/NARC, 3DS NCSD/NCCH/ExeFS et Switch NSO0 suivis de mutations ciblées sur tailles/offsets/drapeaux → zéro crash, zéro blocage (`< 100 ms`), uniquement des `Error` propres.
 - **Durcissements binaires :** garde-fou de pointeurs ROM `0x08xxxxxx` sur le bloc `0xFF` candidat (`findRomPointerIntoRange` dans `src/core/gba/patcher.ts`), `readAsciiDiagnostic` préservant les octets non imprimables en `\xNN`, plafond LZ4 adaptatif (`64 Mo` sur appareils `<= 4 Go`), et clarification UI 3DS (le taux fixe `R` remplace le bonus Charme Chroma / Masuda). **46 / 46 tests verts**.
 
+### 9.4 Phase 3 — Gouvernance GitHub, Sécurité Supply-Chain & CI/CD Pro
+- **Supply-chain & CI :** épinglage par SHA complet de toutes les GitHub Actions (`ci-deploy.yml`, `codeql.yml`), ajout de `.github/dependabot.yml` (`npm` + `github-actions`), analyse statique **CodeQL**, `npm audit --audit-level=high`, couverture native Node (`--experimental-test-coverage`), `.nvmrc` (`24`) et alignement `package.json` (`shinyforge@4.3.0`, `engines.node >= 22.18`).
+- **Durcissement web :** retrait de `data:` inutilisé dans `img-src 'self'` (`index.html`) et ajout de `public/_headers` (en-têtes HTTP complets `frame-ancestors 'none'`, `X-Content-Type-Options`, `Referrer-Policy`, `COOP`/`COEP`).
+- **Gouvernance communautaire :** création de `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, templates d'issues structurés (`rom-non-reconnue.yml` ingérant le rapport diagnostic anonyme, `bug-report.yml`) et `PULL_REQUEST_TEMPLATE.md`.
+
 
 
 
