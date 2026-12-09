@@ -319,7 +319,7 @@ test('Phase 2 Hardening: GBA free-space pointer guard & readAsciiDiagnostic non-
   // When ONLY one 0xFF block exists and is referenced, fallback warns explicitly
   const tightRom = new Uint8Array(0x4000);
   tightRom.set(rom.subarray(0, 0x100));
-  tightRom.fill(0xff, 0x3f00, 0x3fc0);
+  tightRom.fill(0xff, 0x3ec0, 0x3fc0);
   const tightAn = analyzeGbaRom(tightRom);
   assert.ok(tightAn.freeSpaceOffset !== null);
   new DataView(tightRom.buffer).setUint32(0x1000, (0x08000000 + tightAn.freeSpaceOffset + 4) >>> 0, true);

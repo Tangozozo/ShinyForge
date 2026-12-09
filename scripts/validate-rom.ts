@@ -7,7 +7,7 @@ import { basename } from 'node:path';
 import { analyze3dsCode, autoDecompress3dsCode, type CtrContainerInfo } from '../src/core/ctr/patcher.ts';
 import { analyzeGbaRom, patchGbaRom } from '../src/core/gba/patcher.ts';
 import { analyzeGbcRom, patchGbcRom } from '../src/core/gbc/patcher.ts';
-import { isLegalShinyPid, lcrngNext } from '../src/core/legality.ts';
+import { isLegalShinyPid } from '../src/core/legality.ts';
 import { analyzeNdsArm9, parseNdsHeader, patchNdsArm9 } from '../src/core/nds/patcher.ts';
 import { isNsoBuffer } from '../src/core/nx/nso.ts';
 import { analyzeSwitchNso, patchSwitchNso } from '../src/core/nx/patcher.ts';
@@ -44,9 +44,7 @@ if (ext.endsWith('.gba')) {
   if (an.readyToPatch) {
     const res = patchGbaRom(raw, an, 1); // Execute 1/1 in VM to prove shiny generation + AAPCS
     const codeBase = (0x08000000 + an.freeSpaceOffset!) >>> 0;
-    const randAddr = (0x08000000 + an.randomOffset!) >>> 0;
     const retAddr = (0x08000000 + an.returnOffset!) >>> 0;
-    let seed = 0x13579bdf;
     const ramBase = 0x02000000;
     const rBase = an.stubRegisters?.rBase ?? 2;
     const vm = new ThumbVm({
@@ -57,16 +55,11 @@ if (ext.endsWith('.gba')) {
       initialRegs: { [rBase]: ramBase + 0x400, 7: ramBase + 0x800 },
       initialSp: ramBase + 0x2000,
       stopAddresses: [retAddr],
-      hooks: {
-        [randAddr]: (m) => {
-          seed = lcrngNext(seed);
-          m.regs[0] = (seed >>> 16) & 0xffff;
-        },
-      },
     });
     const otid = (12345 | (54321 << 16)) >>> 0;
     vm.writeBytes(ramBase + 0x40a, new Uint8Array([otid & 0xff, (otid >>> 8) & 0xff, (otid >>> 16) & 0xff, (otid >>> 24) & 0xff]));
     vm.writeU32(ramBase + 0x800, 0x11223344);
+    vm.writeU32(an.rngStateAddr!, 0x13579bdf);
     const out = vm.run(1_000_000);
     const pid = vm.readU32(ramBase + 0x800);
     const ok = isLegalShinyPid(12345, 54321, pid, 8) && out.regs[13] === ramBase + 0x2000;

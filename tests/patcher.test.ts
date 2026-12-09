@@ -197,9 +197,9 @@ test('G3 GBA: injects ARMv4T CreateBoxMon hook and produces valid IPS', () => {
   assert.deepEqual(original, snapshot);
 
   const stubView = new DataView(result.stub.bytes.buffer);
-  assert.equal(stubView.getUint16(0x2a, true), 0x2808);
-  assert.equal(stubView.getUint16(0x38, true), 0x88c1); // ldrh r1, [r0, #6] (REG_VCOUNT guard)
-  assert.equal(stubView.getUint16(0x60, true), 0x4718);
+  assert.equal(stubView.getUint16(0x26, true), 0x2908); // cmp r1, #8 (native G3 threshold)
+  assert.equal(stubView.getUint16(0x5c, true), 0x88d1); // ldrh r1, [r2, #6] (REG_VCOUNT sync once)
+  assert.equal(stubView.getUint16(0x74, true), 0x4718); // bx r3
   assert.equal(stubView.getUint32(GBA_STUB_POOL_EXTRA, true), 81);
   assert.deepEqual(applyIps(original, result.ipsPatch), result.patched);
 });
@@ -1842,9 +1842,9 @@ test('Phase 0 P0: IPS adjacent 0x454F45/0x454F46 EOF regression, fail-closed GBA
   const goodRes = patchGbaRom(goodRom, analyzeGbaRom(goodRom), 100);
   const sv = new DataView(goodRes.stub.bytes.buffer, goodRes.stub.bytes.byteOffset);
   assert.equal(sv.getUint16(0x16, true), 0x940a); // str r4, [sp, #0x28]
-  assert.equal(sv.getUint16(0x3a, true), 0x39aa); // sub r1, #170 (post-VBlank window [170..185])
-  assert.equal(sv.getUint16(0x3c, true), 0x2910); // cmp r1, #16
-  assert.equal(sv.getUint16(0x56, true), 0x1c21); // mov r1, r4 (restores r1 = OTID)
+  assert.equal(sv.getUint16(0x5e, true), 0x39aa); // sub r1, #170 (post-VBlank window [170..185])
+  assert.equal(sv.getUint16(0x60, true), 0x2910); // cmp r1, #16
+  assert.equal(sv.getUint16(0x6a, true), 0x1c21); // mov r1, r4 (restores r1 = OTID)
   assert.equal(sv.getUint32(GBA_STUB_POOL_MAGIC, true), GBA_STUB_MAGIC);
   assert.equal(analyzeGbaRom(goodRes.patched).alreadyPatched, true);
 

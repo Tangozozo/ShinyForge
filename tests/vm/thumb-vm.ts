@@ -32,6 +32,8 @@ export class ThumbVm {
   readonly ramBase: number;
   readonly ram: Uint8Array;
   readonly ramView: DataView;
+  readonly iwram = new Uint8Array(0x8000); // GBA 32 KB IWRAM @ 0x03000000
+  readonly iwramView = new DataView(this.iwram.buffer);
   readonly codeBase: number;
   readonly code: Uint8Array;
   readonly codeView: DataView;
@@ -100,6 +102,9 @@ export class ThumbVm {
     if (a >= this.ramBase && a + 4 <= this.ramBase + this.ram.length) {
       return this.ramView.getUint32(a - this.ramBase, true);
     }
+    if (a >= 0x03000000 && a + 4 <= 0x03008000) {
+      return this.iwramView.getUint32(a - 0x03000000, true);
+    }
     throw new Error(`ThumbVm readU32 OOB @ 0x${a.toString(16)}`);
   }
 
@@ -107,6 +112,10 @@ export class ThumbVm {
     const a = (addr & ~3) >>> 0;
     if (a >= this.ramBase && a + 4 <= this.ramBase + this.ram.length) {
       this.ramView.setUint32(a - this.ramBase, val >>> 0, true);
+      return;
+    }
+    if (a >= 0x03000000 && a + 4 <= 0x03008000) {
+      this.iwramView.setUint32(a - 0x03000000, val >>> 0, true);
       return;
     }
     throw new Error(`ThumbVm writeU32 OOB @ 0x${a.toString(16)}`);
@@ -186,6 +195,14 @@ export class ThumbVm {
         const res = imm5 === 0 ? 0 : (this.regs[rm] >>> imm5) >>> 0;
         this.regs[rd] = res;
         this.setZN(res);
+      } else if ((insn & 0xfe00) === 0x1800) {
+        // ADD Rd, Rn, Rm
+        const rm = (insn >>> 6) & 7;
+        const rn = (insn >>> 3) & 7;
+        const rd = insn & 7;
+        const res = (this.regs[rn] + this.regs[rm]) >>> 0;
+        this.regs[rd] = res;
+        this.setZN(res);
       } else if ((insn & 0xfe00) === 0x1c00) {
         // ADD Rd, Rn, #imm3 (imm3=0 is MOV Rd, Rn)
         const imm3 = (insn >>> 6) & 7;
@@ -232,6 +249,9 @@ export class ThumbVm {
           this.setCmp(this.regs[rd], this.regs[rm]);
         } else if (op === 0xc) {
           this.regs[rd] = (this.regs[rd] | this.regs[rm]) >>> 0;
+          this.setZN(this.regs[rd]);
+        } else if (op === 0xd) {
+          this.regs[rd] = Math.imul(this.regs[rd], this.regs[rm]) >>> 0;
           this.setZN(this.regs[rd]);
         } else if (op === 0xe) {
           this.regs[rd] = (this.regs[rd] & ~this.regs[rm]) >>> 0;

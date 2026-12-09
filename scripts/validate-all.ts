@@ -13,7 +13,7 @@ import {
 } from '../src/core/ctr/patcher.ts';
 import { analyzeGbaRom, patchGbaRom } from '../src/core/gba/patcher.ts';
 import { analyzeGbcRom, patchGbcRom } from '../src/core/gbc/patcher.ts';
-import { isLegalShinyPid, lcrngNext } from '../src/core/legality.ts';
+import { isLegalShinyPid } from '../src/core/legality.ts';
 import { analyzeNdsArm9, parseNdsHeader, patchNdsArm9 } from '../src/core/nds/patcher.ts';
 import { isNsoBuffer } from '../src/core/nx/nso.ts';
 import { analyzeSwitchNso, patchSwitchNso } from '../src/core/nx/patcher.ts';
@@ -128,11 +128,9 @@ for (const file of files) {
         const res1 = patchGbaRom(raw, an, 1);
         const resK = patchGbaRom(raw, an, denom);
         const ipsOk = resK.ipsPatch ? verifyIpsRoundTrip(raw, resK.patched, resK.ipsPatch) : true;
-        // Execute real GBA v5 stub in ThumbVm
+        // Execute real GBA v6 inline-LCG stub in ThumbVm
         const codeBase = (0x08000000 + an.freeSpaceOffset!) >>> 0;
-        const randAddr = (0x08000000 + an.randomOffset!) >>> 0;
         const retAddr = (0x08000000 + an.returnOffset!) >>> 0;
-        let seed = 0x13579bdf;
         const ramBase = 0x02000000;
         const rBase = an.stubRegisters?.rBase ?? 2;
         const vm = new ThumbVm({
@@ -143,16 +141,11 @@ for (const file of files) {
           initialRegs: { [rBase]: ramBase + 0x400, 7: ramBase + 0x800 },
           initialSp: ramBase + 0x2000,
           stopAddresses: [retAddr],
-          hooks: {
-            [randAddr]: (m) => {
-              seed = lcrngNext(seed);
-              m.regs[0] = (seed >>> 16) & 0xffff;
-            },
-          },
         });
         const otid = (12345 | (54321 << 16)) >>> 0;
         vm.writeBytes(ramBase + 0x40a, new Uint8Array([otid & 0xff, (otid >>> 8) & 0xff, (otid >>> 16) & 0xff, (otid >>> 24) & 0xff]));
         vm.writeU32(ramBase + 0x800, 0x11223344);
+        vm.writeU32(an.rngStateAddr!, 0x13579bdf);
         const out = vm.run(1_000_000);
         const vmOk = isLegalShinyPid(12345, 54321, vm.readU32(ramBase + 0x800), 8) && out.regs[13] === ramBase + 0x2000;
         status = vmOk && ipsOk ? 'Testé VM + IPS ✓' : 'Échec vérif';

@@ -59,6 +59,7 @@ export interface GbaHeader {
 export interface GbaAnalysis {
   header: GbaHeader;
   randomOffset: number | null;
+  rngStateAddr: number | null;
   hookOffset: number | null;
   returnOffset: number | null;
   freeSpaceOffset: number | null;
@@ -143,6 +144,23 @@ export function findRandomFunction(bytes: Uint8Array): number | null {
   return fallback;
 }
 
+// Extract gRngValue RAM address (0x03xxxxxx IWRAM or 0x02xxxxxx EWRAM) from Random()'s literal pool.
+export function findRngStateAddress(bytes: Uint8Array, randomOffset: number): number | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const start = (randomOffset + 3) & ~3;
+  const end = Math.min(bytes.length - 8, start + 0x48);
+  for (let off = start; off <= end; off += 4) {
+    if (view.getUint32(off, true) === 0x41c64e6d && view.getUint32(off + 4, true) === 0x00006073) {
+      if (off >= 4) {
+        const ptr = view.getUint32(off - 4, true);
+        const hi = ptr & 0xff000000;
+        if (hi === 0x03000000 || hi === 0x02000000) return ptr;
+      }
+    }
+  }
+  return null;
+}
+
 // Find CreateBoxMon's playerTrainerId assembly sequence (`OT_ID_PLAYER_ID` branch).
 export function findCreateBoxMonHook(bytes: Uint8Array): { hookOffset: number; returnOffset: number } | null {
   const sigLen = CREATE_BOX_MON_OTID_SIG.length;
@@ -214,14 +232,20 @@ export function findFreeSpace(bytes: Uint8Array, neededBytes: number): number | 
 function detectAlreadyPatchedGba(bytes: Uint8Array): { offset: number; extraRolls: number } | null {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   for (let off = 0x200; off <= bytes.length - 0x64; off += 4) {
+    if (bytes[off] !== 0x70 || bytes[off + 1] !== 0xb5) continue;
+    // v6 inline LCG stub (0x90 bytes, cmp r1, #8 @ 0x26, SFv1 magic @ 0x8C)
     if (
-      bytes[off] === 0x70 &&
-      bytes[off + 1] === 0xb5 &&
-      bytes[off + 0x2a] === 0x08 &&
-      bytes[off + 0x2b] === 0x28
+      bytes[off + 0x26] === 0x08 &&
+      bytes[off + 0x27] === 0x29 &&
+      off + GBA_STUB_SIZE <= bytes.length &&
+      view.getUint32(off + GBA_STUB_POOL_MAGIC, true) === GBA_STUB_MAGIC
     ) {
-      if (off + GBA_STUB_SIZE <= bytes.length && view.getUint32(off + GBA_STUB_POOL_MAGIC, true) === GBA_STUB_MAGIC) {
-        return { offset: off, extraRolls: view.getUint32(off + GBA_STUB_POOL_EXTRA, true) };
+      return { offset: off, extraRolls: view.getUint32(off + GBA_STUB_POOL_EXTRA, true) };
+    }
+    // v5.1 / v5.0 / legacy stubs (cmp r0, #8 @ 0x2A)
+    if (bytes[off + 0x2a] === 0x08 && bytes[off + 0x2b] === 0x28) {
+      if (off + 0x74 <= bytes.length && view.getUint32(off + 0x70, true) === GBA_STUB_MAGIC) {
+        return { offset: off, extraRolls: view.getUint32(off + 0x64, true) };
       }
       const hasLegacyV5 = off + 0x68 <= bytes.length && view.getUint32(off + 0x64, true) === GBA_STUB_MAGIC;
       const isLegacy = bytes[off + 2] === 0x94 && bytes[off + 3] === 0x7a && bytes[off + 0x54] === 0x18 && bytes[off + 0x55] === 0x47;
@@ -255,15 +279,19 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
 
   // Scan Random() and free space ONCE (avoids re-scanning 32 MB ROMs across plugins + vanilla)
   const randomOffset = findRandomFunction(bytes);
+  const rngStateAddr = randomOffset !== null ? findRngStateAddress(bytes, randomOffset) : null;
   const freeSpaceOffset = findFreeSpace(bytes, GBA_STUB_SIZE);
 
   const pluginHit = detectGbaPlugin({ bytes, header, randomOffset, freeSpaceOffset });
   if (pluginHit && pluginHit.plugin.priority >= 100) {
     const d = pluginHit.detection.data as GbaHookPluginData;
+    const pluginRngState = findRngStateAddress(bytes, d.randomOffset) ?? rngStateAddr;
     if (pluginHit.detection.warnings) warnings.push(...pluginHit.detection.warnings);
+    if (pluginRngState === null) warnings.push('Adresse RAM gRngValue introuvable dans le pool de Random().');
     return {
       header,
       randomOffset: d.randomOffset,
+      rngStateAddr: pluginRngState,
       hookOffset: d.hookOffset,
       returnOffset: d.returnOffset,
       freeSpaceOffset: d.freeSpaceOffset,
@@ -275,7 +303,7 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
         pluginName: pluginHit.detection.pluginName,
         summary: pluginHit.detection.summary,
       },
-      readyToPatch: !alreadyPatched && !pluginHit.detection.alreadyPatched,
+      readyToPatch: !alreadyPatched && !pluginHit.detection.alreadyPatched && pluginRngState !== null,
       warnings,
     };
   }
@@ -284,10 +312,13 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
 
   if (hook === null && pluginHit) {
     const d = pluginHit.detection.data as GbaHookPluginData;
+    const pluginRngState = findRngStateAddress(bytes, d.randomOffset) ?? rngStateAddr;
     if (pluginHit.detection.warnings) warnings.push(...pluginHit.detection.warnings);
+    if (pluginRngState === null) warnings.push('Adresse RAM gRngValue introuvable dans le pool de Random().');
     return {
       header,
       randomOffset: d.randomOffset,
+      rngStateAddr: pluginRngState,
       hookOffset: d.hookOffset,
       returnOffset: d.returnOffset,
       freeSpaceOffset: d.freeSpaceOffset,
@@ -299,7 +330,7 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
         pluginName: pluginHit.detection.pluginName,
         summary: pluginHit.detection.summary,
       },
-      readyToPatch: !alreadyPatched && !pluginHit.detection.alreadyPatched,
+      readyToPatch: !alreadyPatched && !pluginHit.detection.alreadyPatched && pluginRngState !== null,
       warnings,
     };
   }
@@ -309,6 +340,8 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
   }
   if (randomOffset === null) {
     warnings.push('Routine PRNG Random() (constantes LCG 0x41C64E6D / 0x6073) introuvable.');
+  } else if (rngStateAddr === null) {
+    warnings.push('Adresse RAM gRngValue (0x03xxxxxx / 0x02xxxxxx) introuvable dans le pool de Random().');
   }
   if (hook === null) {
     warnings.push('Routine CreateBoxMon (chargement OTID joueur) introuvable dans cette ROM.');
@@ -336,13 +369,14 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
   return {
     header,
     randomOffset,
+    rngStateAddr,
     hookOffset: hook?.hookOffset ?? null,
     returnOffset: hook?.returnOffset ?? null,
     freeSpaceOffset,
     alreadyPatched,
     existingExtraRolls,
     pluginMatch: null,
-    readyToPatch: !alreadyPatched && randomOffset !== null && hook !== null && freeSpaceOffset !== null,
+    readyToPatch: !alreadyPatched && randomOffset !== null && rngStateAddr !== null && hook !== null && freeSpaceOffset !== null,
     warnings,
   };
 }
@@ -355,6 +389,7 @@ export function patchGbaRom(
   if (
     !analysis.readyToPatch ||
     analysis.randomOffset === null ||
+    analysis.rngStateAddr === null ||
     analysis.hookOffset === null ||
     analysis.returnOffset === null ||
     analysis.freeSpaceOffset === null
@@ -365,7 +400,7 @@ export function patchGbaRom(
   const plan = computeRerollPlan(targetDenominator, 8192);
   const stub = assembleGbaRerollStub(
     analysis.freeSpaceOffset,
-    analysis.randomOffset,
+    analysis.rngStateAddr,
     analysis.returnOffset,
     plan.extraRolls,
     analysis.stubRegisters

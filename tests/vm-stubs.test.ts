@@ -28,7 +28,7 @@ import { ThumbVm } from './vm/thumb-vm.ts';
 function runGbaStubInVm(params: {
   stubBytes: Uint8Array;
   stubRomOffset: number;
-  randomRomOffset: number;
+  rngStateAddr: number;
   returnRomOffset: number;
   tid: number;
   sid: number;
@@ -38,7 +38,6 @@ function runGbaStubInVm(params: {
   rBoxMon?: number;
 }) {
   const codeBase = (0x08000000 + params.stubRomOffset) >>> 0;
-  const randomAddr = (0x08000000 + params.randomRomOffset) >>> 0;
   const returnAddr = (0x08000000 + params.returnRomOffset) >>> 0;
   const ramBase = 0x02000000;
   const saveBlock2Addr = ramBase + 0x0400;
@@ -47,9 +46,6 @@ function runGbaStubInVm(params: {
   const initialLr = 0x08001235;
   const rBase = params.rBase ?? 2;
   const rBoxMon = params.rBoxMon ?? 7;
-
-  let seed = params.rngSeed >>> 0;
-  let randomCalls = 0;
 
   const initialRegs: Record<number, number> = {
     4: 0x11111111,
@@ -72,30 +68,26 @@ function runGbaStubInVm(params: {
     initialSp,
     initialLr,
     stopAddresses: [returnAddr],
-    hooks: {
-      [randomAddr]: (m) => {
-        randomCalls++;
-        seed = lcrngNext(seed);
-        m.regs[0] = (seed >>> 16) & 0xffff;
-      },
-    },
   });
 
-  // Write playerTrainerId (TID | SID<<16) at gSaveBlock2 + 0x0A..0x0D
+  // Write playerTrainerId (TID | SID<<16) at gSaveBlock2 + 0x0A..0x0D and initial gRngValue
   const otid = ((params.tid & 0xffff) | ((params.sid & 0xffff) << 16)) >>> 0;
   vm.writeBytes(
     saveBlock2Addr + 0x0a,
     new Uint8Array([otid & 0xff, (otid >>> 8) & 0xff, (otid >>> 16) & 0xff, (otid >>> 24) & 0xff])
   );
   vm.writeU32(boxMonAddr, params.initialPid);
+  vm.writeU32(params.rngStateAddr, params.rngSeed >>> 0);
 
   const res = vm.run(1_000_000);
+  const finalSeed = vm.readU32(params.rngStateAddr);
   return {
     res,
     finalPid: vm.readU32(boxMonAddr),
+    finalSeed,
     stackOtId: vm.readU32(initialSp + 0x18),
     otid,
-    randomCalls,
+    seedChanged: finalSeed !== (params.rngSeed >>> 0),
     initialSp,
     initialLr,
   };
@@ -103,15 +95,15 @@ function runGbaStubInVm(params: {
 
 test('Phase 1 VM (GBA): executes real Thumb stub, verifies AAPCS registers/stack, GCC rBase=r3 & 1/1 budget', () => {
   const stubOff = 0x1e0000;
-  const randOff = 0x002e00;
+  const rngStateAddr = 0x03005d80;
   const retOff = 0x018416;
 
   // 1. Vanilla rBase=r2, rOut=r1 at 1/1 guaranteed
-  const stub1 = assembleGbaRerollStub(stubOff, randOff, retOff, UNBOUNDED_ROLLS);
+  const stub1 = assembleGbaRerollStub(stubOff, rngStateAddr, retOff, UNBOUNDED_ROLLS);
   const run1 = runGbaStubInVm({
     stubBytes: stub1.bytes,
     stubRomOffset: stubOff,
-    randomRomOffset: randOff,
+    rngStateAddr,
     returnRomOffset: retOff,
     tid: 12345,
     sid: 54321,
@@ -135,23 +127,23 @@ test('Phase 1 VM (GBA): executes real Thumb stub, verifies AAPCS registers/stack
   assert.equal(run1.res.regs[14], run1.initialLr);
   assert.ok(run1.res.steps < 600_000, `1/1 cycle budget reasonable (${run1.res.steps} instructions)`);
 
-  // 2. Already shiny initial PID -> 0 Random() calls
+  // 2. Already shiny initial PID -> 0 rerolls, gRngValue untouched
   const alreadyShinyPid = ((12345 ^ 54321) | 0x00000000) >>> 0;
   const runAlready = runGbaStubInVm({
     stubBytes: stub1.bytes,
     stubRomOffset: stubOff,
-    randomRomOffset: randOff,
+    rngStateAddr,
     returnRomOffset: retOff,
     tid: 12345,
     sid: 54321,
     initialPid: alreadyShinyPid,
     rngSeed: 0x42424242,
   });
-  assert.equal(runAlready.randomCalls, 0);
+  assert.equal(runAlready.seedChanged, false);
   assert.equal(runAlready.finalPid, alreadyShinyPid);
 
   // 3. Parameterized GCC contract (rBase=r3, rOut=r0)
-  const stubGcc = assembleGbaRerollStub(stubOff, randOff, retOff, UNBOUNDED_ROLLS, {
+  const stubGcc = assembleGbaRerollStub(stubOff, rngStateAddr, retOff, UNBOUNDED_ROLLS, {
     rBase: 3,
     rBoxMon: 7,
     rOut: 0,
@@ -160,7 +152,7 @@ test('Phase 1 VM (GBA): executes real Thumb stub, verifies AAPCS registers/stack
   const runGcc = runGbaStubInVm({
     stubBytes: stubGcc.bytes,
     stubRomOffset: stubOff,
-    randomRomOffset: randOff,
+    rngStateAddr,
     returnRomOffset: retOff,
     tid: 7777,
     sid: 8888,
@@ -176,10 +168,10 @@ test('Phase 1 VM (GBA): executes real Thumb stub, verifies AAPCS registers/stack
 
 test('Phase 1 VM Differential (GBA): 1,000 seeds match simulateG3Method1Encounter bit-for-bit', () => {
   const stubOff = 0x1e0000;
-  const randOff = 0x002e00;
+  const rngStateAddr = 0x03005d80;
   const retOff = 0x018416;
   const extraRolls = computeRerollPlan(100, 8192).extraRolls;
-  const stub = assembleGbaRerollStub(stubOff, randOff, retOff, extraRolls);
+  const stub = assembleGbaRerollStub(stubOff, rngStateAddr, retOff, extraRolls);
   const tid = 31415;
   const sid = 27182;
 
@@ -195,7 +187,7 @@ test('Phase 1 VM Differential (GBA): 1,000 seeds match simulateG3Method1Encounte
     const vmRun = runGbaStubInVm({
       stubBytes: stub.bytes,
       stubRomOffset: stubOff,
-      randomRomOffset: randOff,
+      rngStateAddr,
       returnRomOffset: retOff,
       tid,
       sid,
@@ -204,12 +196,17 @@ test('Phase 1 VM Differential (GBA): 1,000 seeds match simulateG3Method1Encounte
     });
 
     assert.equal(vmRun.finalPid, jsSim.pid, `Mismatch at seed #${i}`);
+    // Verify committed gRngValue produces exact Method 1 IV1/IV2
+    const iv1 = lcrngNext(vmRun.finalSeed) >>> 16;
+    const iv2 = lcrngNext(lcrngNext(vmRun.finalSeed)) >>> 16;
+    assert.equal(iv1, jsSim.iv1, `Method 1 IV1 mismatch at seed #${i}`);
+    assert.equal(iv2, jsSim.iv2, `Method 1 IV2 mismatch at seed #${i}`);
   }
 });
 
 test('Phase 1 VM Monte-Carlo (GBA): empirical shiny rate of real Thumb bytes within ±3.5σ', () => {
   const stubOff = 0x1e0000;
-  const randOff = 0x002e00;
+  const rngStateAddr = 0x03005d80;
   const retOff = 0x018416;
   const tid = 10001;
   const sid = 20002;
@@ -217,7 +214,7 @@ test('Phase 1 VM Monte-Carlo (GBA): empirical shiny rate of real Thumb bytes wit
 
   for (const targetDenom of [50, 100]) {
     const plan = computeRerollPlan(targetDenom, 8192);
-    const stub = assembleGbaRerollStub(stubOff, randOff, retOff, plan.extraRolls);
+    const stub = assembleGbaRerollStub(stubOff, rngStateAddr, retOff, plan.extraRolls);
     let seed = (0x12345678 ^ targetDenom) >>> 0;
     let shinies = 0;
 
@@ -230,15 +227,15 @@ test('Phase 1 VM Monte-Carlo (GBA): empirical shiny rate of real Thumb bytes wit
       const run = runGbaStubInVm({
         stubBytes: stub.bytes,
         stubRomOffset: stubOff,
-        randomRomOffset: randOff,
+        rngStateAddr,
         returnRomOffset: retOff,
         tid,
         sid,
         initialPid: initPid,
         rngSeed: seed,
       });
-      // Advance seed past calls consumed by VM
-      for (let c = 0; c < run.randomCalls; c++) seed = lcrngNext(seed);
+      // Advance seed past calls consumed by VM (written to gRngValue)
+      seed = run.finalSeed;
       if (isLegalShinyPid(tid, sid, run.finalPid, 8)) shinies++;
     }
 
