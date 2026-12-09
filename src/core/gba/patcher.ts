@@ -176,10 +176,14 @@ export function findRomPointerIntoRange(
 }
 
 // Find a 4-byte-aligned block of 0xFF free space anywhere in the ROM (scanning from the end).
+// Skips candidate blocks referenced by any aligned 0x08xxxxxx/0x09xxxxxx word (up to 16 retries),
+// falling back to the first 0xFF block if every candidate has a reference.
 export function findFreeSpace(bytes: Uint8Array, neededBytes: number): number | null {
   const margin = 32;
   const totalRun = neededBytes + margin * 2;
   let run = 0;
+  let fallback: number | null = null;
+  let retries = 0;
 
   for (let i = bytes.length - 1; i >= 0x1000; i--) {
     if (bytes[i] === 0xff) {
@@ -187,14 +191,20 @@ export function findFreeSpace(bytes: Uint8Array, neededBytes: number): number | 
       if (run >= totalRun) {
         const candidate = (i + margin + 3) & ~3;
         if (candidate + neededBytes + margin <= i + run) {
-          return candidate;
+          if (findRomPointerIntoRange(bytes, candidate, neededBytes) === null) {
+            return candidate;
+          }
+          if (fallback === null) fallback = candidate;
+          if (++retries >= 16) return fallback;
+          run = 0;
+          i = Math.max(0x1000, candidate - margin);
         }
       }
     } else {
       run = 0;
     }
   }
-  return null;
+  return fallback;
 }
 
 // Detect whether a ShinyForge Thumb reroll stub is already injected into this GBA ROM and read its extraRolls.

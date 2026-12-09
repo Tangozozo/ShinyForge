@@ -306,10 +306,23 @@ test('Phase 2 Hardening: GBA free-space pointer guard & readAsciiDiagnostic non-
   assert.ok(cleanAn.freeSpaceOffset !== null);
   assert.equal(findRomPointerIntoRange(rom, cleanAn.freeSpaceOffset, 0x68), null);
 
-  // Inject a ROM pointer targeting `0x08000000 + freeSpaceOffset + 4`
+  // Inject a ROM pointer targeting `0x08000000 + freeSpaceOffset + 4`:
+  // findFreeSpace must skip the referenced block and pick a clean one instead
   new DataView(rom.buffer).setUint32(0x1000, (0x08000000 + cleanAn.freeSpaceOffset + 4) >>> 0, true);
   assert.equal(findRomPointerIntoRange(rom, cleanAn.freeSpaceOffset, 0x68), 0x1000);
-  const warnedAn = analyzeGbaRom(rom);
+  const relocatedAn = analyzeGbaRom(rom);
+  assert.ok(relocatedAn.freeSpaceOffset !== null && relocatedAn.freeSpaceOffset !== cleanAn.freeSpaceOffset);
+  assert.equal(findRomPointerIntoRange(rom, relocatedAn.freeSpaceOffset, 0x68), null);
+  assert.ok(!relocatedAn.warnings.some((w) => w.includes('pointeur ROM')));
+
+  // When ONLY one 0xFF block exists and is referenced, fallback warns explicitly
+  const tightRom = new Uint8Array(0x4000);
+  tightRom.set(rom.subarray(0, 0x100));
+  tightRom.fill(0xff, 0x3f00, 0x3fc0);
+  const tightAn = analyzeGbaRom(tightRom);
+  assert.ok(tightAn.freeSpaceOffset !== null);
+  new DataView(tightRom.buffer).setUint32(0x1000, (0x08000000 + tightAn.freeSpaceOffset + 4) >>> 0, true);
+  const warnedAn = analyzeGbaRom(tightRom);
   assert.ok(warnedAn.warnings.some((w) => w.includes('pointeur ROM à 0x1000')));
 
   // 2. readAsciiDiagnostic preserves non-printable bytes as \xNN while readAscii strips them
