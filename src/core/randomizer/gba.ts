@@ -46,7 +46,11 @@ const IVYSAUR_EVO_SIG = parseHexPattern('04 00 20 00 03 00 00 00');
 
 // R/S/E sStarterMon = [Treecko (277), Torchic (280), Mudkip (283)]
 const RSE_STARTERS_SIG = parseHexPattern('15 01 18 01 1b 01');
-// FRLG Oak's Lab `givemon species, 5, 0`
+// FRLG Oak's Lab starter scripts: `setvar 0x4001, 0/1/2; setvar 0x4002, playerStarter; setvar 0x4003, rivalStarter`
+const FRLG_LAB_BULB_SIG = parseHexPattern('16 01 40 00 00 16 02 40 01 00 16 03 40 04 00');
+const FRLG_LAB_SQUI_SIG = parseHexPattern('16 01 40 01 00 16 02 40 07 00 16 03 40 01 00');
+const FRLG_LAB_CHAR_SIG = parseHexPattern('16 01 40 02 00 16 02 40 04 00 16 03 40 07 00');
+// Fallback FRLG/hack `givemon species, 5, 0`
 const FRLG_BULB_SIG = parseHexPattern('79 01 00 05 00 00');
 const FRLG_CHAR_SIG = parseHexPattern('79 04 00 05 00 00');
 const FRLG_SQUI_SIG = parseHexPattern('79 07 00 05 00 00');
@@ -121,13 +125,27 @@ function findEvolutionTableOffset(bytes: Uint8Array): number | null {
 function findStarterOffsets(bytes: Uint8Array, gameCode: string): number[] | null {
   const family = gameCode.slice(0, 3);
   if (family === 'BPR' || family === 'BPG') {
-    const b = findPattern(bytes, FRLG_BULB_SIG, { start: 0x1000 });
-    if (b === null) return null;
-    const winStart = Math.max(0x1000, b - 0x400);
-    const winEnd = Math.min(bytes.length, b + 0x400);
-    const c = findPattern(bytes, FRLG_CHAR_SIG, { start: winStart, end: winEnd });
-    const s = findPattern(bytes, FRLG_SQUI_SIG, { start: winStart, end: winEnd });
-    if (c !== null && s !== null) return [b + 1, c + 1, s + 1];
+    // 1. Official Oak's Lab VAR_TEMP_2 starter table (universal across FR/EN/DE/ES/IT/JP)
+    const lb = findPattern(bytes, FRLG_LAB_BULB_SIG, { start: 0x1000 });
+    if (lb !== null) {
+      const winStart = Math.max(0x1000, lb - 0x400);
+      const winEnd = Math.min(bytes.length, lb + 0x400);
+      const ls = findPattern(bytes, FRLG_LAB_SQUI_SIG, { start: winStart, end: winEnd });
+      const lc = findPattern(bytes, FRLG_LAB_CHAR_SIG, { start: winStart, end: winEnd });
+      if (ls !== null && lc !== null) return [lb + 8, lc + 8, ls + 8];
+    }
+    // 2. Fallback: scan every `givemon` Bulbasaur match for a nearby Charmander + Squirtle triplet
+    let pos = 0x1000;
+    while (pos < bytes.length) {
+      const b = findPattern(bytes, FRLG_BULB_SIG, { start: pos });
+      if (b === null) return null;
+      const winStart = Math.max(0x1000, b - 0x400);
+      const winEnd = Math.min(bytes.length, b + 0x400);
+      const c = findPattern(bytes, FRLG_CHAR_SIG, { start: winStart, end: winEnd });
+      const s = findPattern(bytes, FRLG_SQUI_SIG, { start: winStart, end: winEnd });
+      if (c !== null && s !== null) return [b + 1, c + 1, s + 1];
+      pos = b + 1;
+    }
     return null;
   }
   const hit = findPattern(bytes, RSE_STARTERS_SIG, { start: 0x1000, step: 2 });

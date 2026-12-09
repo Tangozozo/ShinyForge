@@ -2,6 +2,13 @@
 
 Toutes les évolutions notables de **ShinyForge** sont documentées dans ce fichier, selon le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnement sémantique ([SemVer](https://semver.org/)).
 
+## [5.1.1] — 2026-12-09
+### Correctifs terrain Randomizer G2/G3 (stress-test 28/28 sur 7 vraies ROMs) & Rouge Feu FR
+- **Randomizer G2 GBC (`src/core/randomizer/gb.ts`) :** correction d'un crash critique (`Chevauchement de hunks`) et élimination des faux positifs sur **Pokémon Cristal (FR)** : terminateur `0xFF` obligatoire, unicité des paires `(group, map)` avec `map` étendu jusqu'à `100` (donjons Johto), isolation des tables eau sur la même banque 16 Ko que l'herbe (`91` zones d'herbe + `62` zones d'eau exactes en banque 10, `0` faux positif, IPS + checksum `0x014E` vérifiés sur les 4 presets).
+- **Randomizer G3 GBA FRLG (`src/core/randomizer/gba.ts`) :** détection des 3 starters officiels du Labo du Prof. Chen (`setvar 0x4001/0x4002/0x4003` universel multi-langues) pour **Pokémon Rouge Feu / Vert Feuille** (auparavant `starterOffsets: null`).
+- **Validation terrain 28/28 (7 vraies ROMs G2–G5 × 4 presets *QoL / Nuzlocke / Chaos / IronMON*) :** Cristal FR, Émeraude FR, Rouge Feu FR, Platine FR, SoulSilver FR, Blanche FR et Blanche 2 FR — **60 / 60 tests verts**.
+- Inclut le correctif `REG_VCOUNT ∈ [162..217]` (suppression du softlock combat sauvage sur Rouge Feu FR) et la promotion de `BPRF` en `validated-emulator` (`3/3` shinies légaux PKHeX).
+
 ## [5.1.0] — 2026-12-09
 ### Stub GBA v6 (`Method_1` garanti + zéro freeze) & Validation terrain 11/11 ROMs
 - **Stub GBA v6 (`src/core/asm/thumb.ts`, `src/core/gba/patcher.ts`) :** remplacement de la boucle `bl Random()` par le LCG G3 inline en registres CPU (`mul r0, r2` + `add r0, r0, r3`, zéro accès RAM dans la boucle, ~140× plus rapide, zéro freeze en `1/1`), suivi d'une unique synchronisation matérielle post-VBlank (`REG_VCOUNT ∈ [162..217]`, ≤ 16 ms max, ≥ 171 scanlines avant VBlank) et écriture atomique de la graine exacte dans `gRngValue` (`0x03005D80` Émeraude / `0x03004F50` Rouge Feu). Élimine définitivement les VBlank splits `Method_2` / `Method_4` sur les starters et rencontres fixes ainsi que le softlock de transition sauvage sur Rouge Feu.

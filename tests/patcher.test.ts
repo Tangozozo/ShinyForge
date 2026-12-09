@@ -1778,6 +1778,7 @@ test('NDS encdata.narc (DPPl 424 B & BW 232 B) and G2 GBC wild encounter randomi
       gbc[off + 6 + i * 2] = 16; // Pidgey
     }
   }
+  gbc[baseWild + 3 * 47] = 0xff; // G2 wild table terminator (db -1)
   const g2Tables = scanGbcGen2Tables(gbc);
   assert.equal(g2Tables.wildBlockOffsets.length, 3);
   const g2Res = applyGbRandomizer(gbc, g2Tables, {

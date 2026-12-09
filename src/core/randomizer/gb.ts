@@ -163,13 +163,13 @@ export function scanGbcGen2Tables(bytes: Uint8Array): GbRandomizerTables {
   }
 
   // 3. G2 grass wild tables (`JohtoGrassWildMons` / `KantoGrassWildMons`):
-  // contiguous runs of >= 3 valid 47-byte entries: [group 1..26, map 1..40, 3 rates 1..50, 21 × (lvl 2..70, sp 1..251)]
-  const wildBlockOffsets: number[] = [];
+  // 0xFF-terminated contiguous runs of 47-byte entries with unique (group, map) pairs:
+  // [group 1..26, map 1..100, 3 rates 1..50, 21 × (lvl 2..70, sp 1..251)]
   const isG2GrassEntry = (off: number): boolean => {
     if (off + 47 > bytes.length) return false;
     const grp = bytes[off];
     const map = bytes[off + 1];
-    if (grp < 1 || grp > 26 || map < 1 || map > 40) return false;
+    if (grp < 1 || grp > 26 || map < 1 || map > 100) return false;
     if (bytes[off + 2] < 1 || bytes[off + 2] > 50) return false;
     if (bytes[off + 3] < 1 || bytes[off + 3] > 50) return false;
     if (bytes[off + 4] < 1 || bytes[off + 4] > 50) return false;
@@ -180,27 +180,48 @@ export function scanGbcGen2Tables(bytes: Uint8Array): GbRandomizerTables {
     }
     return true;
   };
-  const grassCovered = new Set<number>();
-  for (let off = 0x4000; off <= bytes.length - 47 * 3; off++) {
+  const grassRuns: { bank: number; offsets: number[]; rawStart: number; rawEnd: number }[] = [];
+  for (let off = 0x4000; off <= bytes.length - 47 * 3 - 1; off++) {
     if (!isG2GrassEntry(off) || !isG2GrassEntry(off + 47) || !isG2GrassEntry(off + 94)) continue;
+    const bank = off >>> 14;
+    const seenMaps = new Set<number>();
+    const offsets: number[] = [];
     let cur = off;
-    while (isG2GrassEntry(cur)) {
-      wildBlockOffsets.push(cur + 5);
-      for (let b = cur; b < cur + 47; b++) grassCovered.add(b);
+    while ((cur >>> 14) === bank && isG2GrassEntry(cur)) {
+      const key = (bytes[cur] << 8) | bytes[cur + 1];
+      if (seenMaps.has(key)) break;
+      seenMaps.add(key);
+      offsets.push(cur + 5);
       cur += 47;
     }
-    off = cur - 1;
+    if (offsets.length >= 3 && cur < bytes.length && bytes[cur] === 0xff) {
+      grassRuns.push({ bank, offsets, rawStart: off, rawEnd: cur });
+      off = cur;
+    }
+  }
+  const hasRealGrass = grassRuns.some((r) => r.offsets.length >= 8);
+  const selectedGrass = hasRealGrass ? grassRuns.filter((r) => r.offsets.length >= 8) : grassRuns;
+  const wildBlockOffsets: number[] = [];
+  const grassBanks = new Set<number>();
+  const grassCovered = new Set<number>();
+  for (const run of selectedGrass) {
+    grassBanks.add(run.bank);
+    wildBlockOffsets.push(...run.offsets);
+    for (let b = run.rawStart; b <= run.rawEnd; b++) grassCovered.add(b);
   }
 
   // 4. G2 water wild tables (`JohtoWaterWildMons` / `KantoWaterWildMons`):
-  // contiguous runs of >= 3 valid 9-byte entries: [group 1..26, map 1..40, rate 1..50, 3 × (lvl 2..70, sp 1..251)]
-  const waterWildBlockOffsets: number[] = [];
+  // 0xFF-terminated contiguous runs of 9-byte entries in the same bank as grass tables (when present),
+  // strictly disjoint from grassCovered so hunks can never overlap.
   const isG2WaterEntry = (off: number): boolean => {
-    if (off + 9 > bytes.length || grassCovered.has(off)) return false;
+    if (off + 9 > bytes.length) return false;
+    for (let b = off; b < off + 9; b++) {
+      if (grassCovered.has(b)) return false;
+    }
     const grp = bytes[off];
     const map = bytes[off + 1];
     const rate = bytes[off + 2];
-    if (grp < 1 || grp > 26 || map < 1 || map > 40 || rate < 1 || rate > 50) return false;
+    if (grp < 1 || grp > 26 || map < 1 || map > 100 || rate < 1 || rate > 50) return false;
     for (let i = 0; i < 3; i++) {
       const lvl = bytes[off + 3 + i * 2];
       const sp = bytes[off + 4 + i * 2];
@@ -208,15 +229,32 @@ export function scanGbcGen2Tables(bytes: Uint8Array): GbRandomizerTables {
     }
     return true;
   };
-  for (let off = 0x4000; off <= bytes.length - 9 * 3; off++) {
+  const waterRuns: { bank: number; offsets: number[] }[] = [];
+  for (let off = 0x4000; off <= bytes.length - 9 * 3 - 1; off++) {
+    const bank = off >>> 14;
+    if (grassBanks.size > 0 && !grassBanks.has(bank)) {
+      off = ((bank + 1) << 14) - 1;
+      continue;
+    }
     if (!isG2WaterEntry(off) || !isG2WaterEntry(off + 9) || !isG2WaterEntry(off + 18)) continue;
+    const seenMaps = new Set<number>();
+    const offsets: number[] = [];
     let cur = off;
-    while (isG2WaterEntry(cur)) {
-      waterWildBlockOffsets.push(cur + 3);
+    while ((cur >>> 14) === bank && isG2WaterEntry(cur)) {
+      const key = (bytes[cur] << 8) | bytes[cur + 1];
+      if (seenMaps.has(key)) break;
+      seenMaps.add(key);
+      offsets.push(cur + 3);
       cur += 9;
     }
-    off = cur - 1;
+    if (offsets.length >= 3 && cur < bytes.length && bytes[cur] === 0xff) {
+      waterRuns.push({ bank, offsets });
+      off = cur;
+    }
   }
+  const hasRealWater = waterRuns.some((r) => r.offsets.length >= 8);
+  const selectedWater = hasRealWater ? waterRuns.filter((r) => r.offsets.length >= 8) : waterRuns;
+  const waterWildBlockOffsets = selectedWater.flatMap((r) => r.offsets);
 
   return { gen: 2, baseStatsOffset, tradeEvoOffsets, wildBlockOffsets, waterWildBlockOffsets };
 }

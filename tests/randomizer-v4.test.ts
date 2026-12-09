@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { applyGbRandomizer, G2_LEGENDARIES, scanGbcGen2Tables } from '../src/core/randomizer/gb.ts';
+import { scanGbaRandomizerTables } from '../src/core/randomizer/gba.ts';
 import { RANDO_ALGO_VERSION, SeededRng } from '../src/core/randomizer/rng.ts';
 import {
   decodeSettingsString,
@@ -74,11 +75,12 @@ test('Phase 6 G2 GBC Water Wilds & Determinism Snapshot: randomizes 9-byte water
   const title = 'PM_CRYSTAL';
   for (let i = 0; i < title.length; i++) rom[0x0134 + i] = title.charCodeAt(i);
 
-  // Place 3 contiguous 9-byte water wild entries at 0x9000 (9 slots total)
+  // Place 3 contiguous 9-byte water wild entries at 0x9000 (9 slots total) + 0xFF terminator
   for (let r = 0; r < 3; r++) {
     const off = 0x9000 + r * 9;
     rom.set([1 + r, 5 + r, 10, 15, 72, 20, 72, 25, 73], off); // Tentacool/Tentacruel
   }
+  rom[0x9000 + 27] = 0xff;
 
   const tables = scanGbcGen2Tables(rom);
   assert.equal(tables.waterWildBlockOffsets?.length, 3);
@@ -100,4 +102,24 @@ test('Phase 6 G2 GBC Water Wilds & Determinism Snapshot: randomizes 9-byte water
   const h1 = createHash('sha256').update(res1.patched).digest('hex');
   const h2 = createHash('sha256').update(res2.patched).digest('hex');
   assert.equal(h1, h2);
+});
+
+test('v5.1.1 Randomizer terrain fixes: G2 0xFF-terminated bank isolation & FRLG Oak Lab VAR_TEMP_2 starters', () => {
+  // 1. G2: rejects non-0xFF-terminated decoy water runs in another bank
+  const gbc = new Uint8Array(0x10000);
+  gbc.set([0xce, 0xed, 0x66, 0x66, 0xcc, 0x0d, 0x00, 0x0b], 0x0104);
+  for (let r = 0; r < 3; r++) {
+    const off = 0x5000 + r * 9;
+    gbc.set([1 + r, 2 + r, 10, 15, 72, 20, 72, 25, 73], off); // No 0xFF terminator -> must be ignored
+  }
+  const decoys = scanGbcGen2Tables(gbc);
+  assert.equal(decoys.waterWildBlockOffsets?.length, 0);
+
+  // 2. FRLG: detects official Oak's Lab VAR_TEMP_2/3 starter script (Bulbasaur/Squirtle/Charmander)
+  const fr = new Uint8Array(0x4000);
+  fr.set([0x16, 0x01, 0x40, 0x00, 0x00, 0x16, 0x02, 0x40, 0x01, 0x00, 0x16, 0x03, 0x40, 0x04, 0x00], 0x2000);
+  fr.set([0x16, 0x01, 0x40, 0x01, 0x00, 0x16, 0x02, 0x40, 0x07, 0x00, 0x16, 0x03, 0x40, 0x01, 0x00], 0x2100);
+  fr.set([0x16, 0x01, 0x40, 0x02, 0x00, 0x16, 0x02, 0x40, 0x04, 0x00, 0x16, 0x03, 0x40, 0x07, 0x00], 0x2150);
+  const frTables = scanGbaRandomizerTables(fr, 'BPRF');
+  assert.deepEqual(frTables.starterOffsets, [0x2008, 0x2158, 0x2108]);
 });
