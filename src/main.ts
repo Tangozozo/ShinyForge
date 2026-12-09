@@ -1144,7 +1144,7 @@ btnCopyCfg.addEventListener('click', async () => {
 });
 
 btnImportCfg.addEventListener('click', () => {
-  const input = window.prompt('Colle un code de config ShinyForge (ex. SF3:100:nuzlocke:SHINY-2026) :');
+  const input = window.prompt('Colle un code de config ShinyForge (ex. SF4:v1:100:nuzlocke:SHINY-2026) :');
   if (!input) return;
   try {
     const { denom, config } = decodeSettingsString(input);

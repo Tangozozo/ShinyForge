@@ -11,6 +11,7 @@ import {
 import type { SliceReader } from '../nds/overlays.ts';
 import { SeededRng } from './rng.ts';
 import { isRandomizerActive, matchRandomizerPreset, type RandomizerConfig } from './types.ts';
+import { pickAcyclicEvolutionTarget, type EvolutionGraph } from './validator.ts';
 
 interface NdsNarcPaths {
   gen: 4 | 5;
@@ -196,11 +197,15 @@ export async function applyNdsRandomizerFromSlices(
   const rng = new SeededRng(config.seed);
   const { paths } = index;
 
-  // 1. evo.narc: trade-evo QoL & optional random evolution targets
+  // 1. evo.narc: trade-evo QoL & optional acyclic random evolution targets
   if ((config.removeTradeEvos || config.randomizeEvolutions) && index.evo) {
     const narc = await readNitroNarc(index.evo, readSlice);
     const patched = new Uint8Array(narc.bytes);
     const view = new DataView(patched.buffer);
+    const evoGraph: EvolutionGraph = new Map();
+    const ndsSpeciesPool = config.randomizeEvolutions
+      ? Array.from({ length: paths.maxSpecies }, (_, idx) => idx + 1)
+      : [];
 
     for (const sub of narc.entries) {
       const slots = Math.floor(sub.size / 6);
@@ -225,8 +230,7 @@ export async function applyNdsRandomizerFromSlices(
         if (config.randomizeEvolutions && method !== 0) {
           const origTarget = view.getUint16(off + 4, true);
           if (origTarget >= 1 && origTarget <= paths.maxSpecies) {
-            let nextTarget = 1 + rng.nextInt(paths.maxSpecies);
-            if (nextTarget === sub.index) nextTarget = 1 + rng.nextInt(paths.maxSpecies);
+            const nextTarget = pickAcyclicEvolutionTarget(sub.index, ndsSpeciesPool, evoGraph, rng);
             view.setUint16(off + 4, nextTarget, true);
             summary.evosRandomized++;
           }

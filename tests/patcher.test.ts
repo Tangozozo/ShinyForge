@@ -1653,13 +1653,17 @@ test('Lot R4 IronMON: preserves exact BST when shuffling base stats, avoids ??? 
 test('Settings String (SoulLink / IronMON): round-trips presets & custom configs and rejects invalid codes', () => {
   assert.equal(RANDOMIZER_PRESETS.ironmon.trainerLevelBoostPct, 40);
 
-  // 1. Named preset round-trip
+  // 1. Named preset round-trip (v4 versioned format + legacy SF3 retrocompatibility)
   const presetCode = encodeSettingsString(100, { seed: 'DUO-2026', ...RANDOMIZER_PRESETS.nuzlocke });
-  assert.equal(presetCode, 'SF3:100:nuzlocke:DUO-2026');
+  assert.equal(presetCode, 'SF4:v1:100:nuzlocke:DUO-2026');
   const dec1 = decodeSettingsString(presetCode);
   assert.equal(dec1.denom, 100);
+  assert.equal(dec1.algoVersion, 'v1');
   assert.equal(dec1.config.seed, 'DUO-2026');
   assert.equal(matchRandomizerPreset(dec1.config), 'nuzlocke');
+  const decLegacy = decodeSettingsString('SF3:100:nuzlocke:DUO-2026');
+  assert.equal(decLegacy.algoVersion, 'legacy-sf3');
+  assert.deepEqual(decLegacy.config, dec1.config);
 
   // 2. Custom flags round-trip
   const customCfg = {

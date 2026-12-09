@@ -2,6 +2,13 @@
 
 Toutes les évolutions notables de **ShinyForge** sont documentées dans ce fichier, selon le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnement sémantique ([SemVer](https://semver.org/)).
 
+## [4.6.0] — 2026-12-09
+### Randomiseur v4 Fiable & Versionné (Phase 6)
+- Versionnement strict du PRNG (`RANDO_ALGO_VERSION = 'v1'`) et du Settings String (`SF4:v1:<taux>:<preset|flags>:<seed>`), rétrocompatible `SF3:`, avec *rejection sampling* sans biais modulo dans `SeededRng.nextInt`.
+- Validateur de graphe d'évolution (`src/core/randomizer/validator.ts`) garantissant zéro auto-évolution et zéro cycle (`A → B → A`) par DFS sur G3 GBA et G4–G5 NDS (`evo.narc`).
+- Randomisation des tables sauvages d'eau G2 GBC (`JohtoWaterWildMons` / `KantoWaterWildMons`, entrées contiguës 9 o).
+- Ajout de `tests/randomizer-v4.test.ts` avec snapshot SHA-256 de déterminisme (**53 / 53 tests verts**).
+
 ## [4.5.0] — 2026-12-09
 ### Worker Résilient, Progression & Mobile (Phase 5)
 - Création de `src/workers/client.ts` (`createWorkerClient`, `WorkerTaskError`, `computeAdaptiveTimeoutMs`, `shouldFallbackToMainThread`) : timeout proportionnel à la taille (20–90 s), watchdog réinitialisé à chaque événement `progress`, annulation par `AbortSignal` sans tuer les requêtes sœurs, et fallback main-thread restreint aux seuls environnements sans Web Worker.

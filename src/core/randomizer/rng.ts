@@ -1,4 +1,7 @@
 // Deterministic seedable PRNG (Mulberry32 + FNV-1a string hash) for reproducible Nuzlocke / SoulLink seeds.
+// Versioned via RANDO_ALGO_VERSION so shared seeds remain reproducible across releases.
+
+export const RANDO_ALGO_VERSION = 'v1' as const;
 
 export class SeededRng {
   private state: number;
@@ -16,10 +19,13 @@ export class SeededRng {
     return (t ^ (t >>> 14)) >>> 0;
   }
 
-  // Returns uniform integer in [0, maxExclusive - 1]
+  // Returns unbiased uniform integer in [0, maxExclusive - 1] via rejection sampling
   nextInt(maxExclusive: number): number {
     if (maxExclusive <= 1) return 0;
-    return this.nextU32() % maxExclusive;
+    const limit = Math.floor(0x100000000 / maxExclusive) * maxExclusive;
+    let x = this.nextU32();
+    while (x >= limit) x = this.nextU32();
+    return x % maxExclusive;
   }
 
   pick<T>(items: readonly T[]): T {

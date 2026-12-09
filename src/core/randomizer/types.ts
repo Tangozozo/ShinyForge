@@ -1,5 +1,7 @@
 // Shared Randomizer & QoL configuration types and 1-click presets (v3.0).
 
+import { RANDO_ALGO_VERSION } from './rng.ts';
+
 export type RandomizerPresetId = 'off' | 'qol' | 'nuzlocke' | 'chaos' | 'ironmon' | 'custom';
 
 export type WildMode = 'off' | 'random' | 'similar-bst';
@@ -153,13 +155,13 @@ export const RANDO_PRESET_DESCRIPTIONS: Record<RandomizerPresetId, string> = {
 };
 
 // Compact shareable Settings String for SoulLink / IronMON duos:
-// Format: SF3:<denom>:<preset-or-custom-flags>:<seed>
+// v4 format: SF4:<algoVersion>:<denom>:<preset-or-custom-flags>:<seed> (retrocompatible with legacy SF3)
 export function encodeSettingsString(denom: number, cfg: RandomizerConfig): string {
   const safeDenom = Math.max(1, Math.min(8192, Math.round(denom)));
   const safeSeed = (cfg.seed.trim() || 'SHINY-2026').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24) || 'SHINY-2026';
   const preset = matchRandomizerPreset(cfg);
   if (preset !== 'custom') {
-    return `SF3:${safeDenom}:${preset}:${safeSeed}`;
+    return `SF4:${RANDO_ALGO_VERSION}:${safeDenom}:${preset}:${safeSeed}`;
   }
   const bits =
     (cfg.removeTradeEvos ? 1 : 0) |
@@ -171,23 +173,41 @@ export function encodeSettingsString(denom: number, cfg: RandomizerConfig): stri
   const sCode = cfg.starters === 'three-stage' ? '3' : cfg.starters === 'random' ? 'r' : '0';
   const wCode = cfg.wilds === 'similar-bst' ? 'b' : cfg.wilds === 'random' ? 'r' : '0';
   const tCode = cfg.trainers === 'similar-bst' ? 'b' : cfg.trainers === 'random' ? 'r' : '0';
-  return `SF3:${safeDenom}:c.${bits.toString(36)}.${sCode}${wCode}${tCode}.${cfg.trainerLevelBoostPct}.${cfg.minCatchRate}:${safeSeed}`;
+  return `SF4:${RANDO_ALGO_VERSION}:${safeDenom}:c.${bits.toString(36)}.${sCode}${wCode}${tCode}.${cfg.trainerLevelBoostPct}.${cfg.minCatchRate}:${safeSeed}`;
 }
 
-export function decodeSettingsString(raw: string): { denom: number; config: RandomizerConfig } {
+export function decodeSettingsString(raw: string): {
+  denom: number;
+  config: RandomizerConfig;
+  algoVersion: string;
+} {
   const parts = raw.trim().split(':');
-  if (parts.length !== 4 || parts[0] !== 'SF3') {
-    throw new Error('Code de config invalide (format attendu : SF3:<taux>:<preset>:<seed>).');
+  let algoVersion: string;
+  let denomRaw: string;
+  let spec: string;
+  let seedRaw: string;
+
+  if (parts.length === 5 && parts[0] === 'SF4') {
+    algoVersion = parts[1];
+    if (!/^v\d+$/.test(algoVersion)) {
+      throw new Error('Version d’algorithme invalide dans le code SF4.');
+    }
+    [, , denomRaw, spec, seedRaw] = parts;
+  } else if (parts.length === 4 && parts[0] === 'SF3') {
+    algoVersion = 'legacy-sf3';
+    [, denomRaw, spec, seedRaw] = parts;
+  } else {
+    throw new Error('Code de config invalide (format attendu : SF4:v1:<taux>:<preset>:<seed>).');
   }
-  const denom = Number(parts[1]);
+
+  const denom = Number(denomRaw);
   if (!Number.isInteger(denom) || denom < 1 || denom > 8192) {
     throw new Error('Dénominateur shiny invalide dans le code de config.');
   }
-  const seed = parts[3].replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24) || 'SHINY-2026';
-  const spec = parts[2];
+  const seed = seedRaw.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24) || 'SHINY-2026';
 
   if (spec === 'off' || spec === 'qol' || spec === 'nuzlocke' || spec === 'chaos' || spec === 'ironmon') {
-    return { denom, config: { seed, ...RANDOMIZER_PRESETS[spec] } };
+    return { denom, config: { seed, ...RANDOMIZER_PRESETS[spec] }, algoVersion };
   }
 
   const cParts = spec.split('.');
@@ -203,6 +223,7 @@ export function decodeSettingsString(raw: string): { denom: number; config: Rand
   const [sc, wc, tc] = cParts[2];
   return {
     denom,
+    algoVersion,
     config: {
       seed,
       removeTradeEvos: (bits & 1) !== 0,

@@ -6,6 +6,7 @@ import type { PatchHunk } from '../ips.ts';
 import { findPattern, parseHexPattern } from '../plugins/matcher.ts';
 import { SeededRng } from './rng.ts';
 import { isRandomizerActive, matchRandomizerPreset, type RandomizerConfig } from './types.ts';
+import { pickAcyclicEvolutionTarget, type EvolutionGraph } from './validator.ts';
 
 const GEN3_SPECIES_COUNT = 412; // 0..411 (252..276 are unused "??????????" slots)
 const BASE_STAT_SIZE = 28;
@@ -317,11 +318,12 @@ export function applyGbaRandomizer(
   const bstMap = tables.baseStatsOffset !== null ? readBstMap(sourceBytes, tables.baseStatsOffset) : new Map();
   const hunks: PatchHunk[] = [];
 
-  // 1. Evolution table: trade-evo QoL & optional random evolution targets
+  // 1. Evolution table: trade-evo QoL & optional acyclic random evolution targets
   if ((config.removeTradeEvos || config.randomizeEvolutions) && tables.evolutionTableOffset !== null) {
     const evoStart = tables.evolutionTableOffset;
     const evoLen = GEN3_SPECIES_COUNT * EVO_STRIDE;
     const beforeEvo = sourceBytes.slice(evoStart, evoStart + evoLen);
+    const evoGraph: EvolutionGraph = new Map();
     for (const sp of GEN3_VALID_SPECIES) {
       const base = evoStart + sp * EVO_STRIDE;
       if (base + EVO_STRIDE > patched.length) continue;
@@ -346,8 +348,7 @@ export function applyGbaRandomizer(
         if (config.randomizeEvolutions && method !== 0) {
           const origTarget = view.getUint16(entryOff + 4, true);
           if (isValidGen3Species(origTarget)) {
-            let nextTarget = rng.pick(GEN3_VALID_SPECIES);
-            if (nextTarget === sp) nextTarget = rng.pick(GEN3_VALID_SPECIES);
+            const nextTarget = pickAcyclicEvolutionTarget(sp, GEN3_VALID_SPECIES, evoGraph, rng);
             view.setUint16(entryOff + 4, nextTarget, true);
             summary.evosRandomized++;
           }

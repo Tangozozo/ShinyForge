@@ -246,6 +246,10 @@ Suite de tests automatisés : **8 / 8 tests unitaires validés (`npm.cmd test`)*
 - **Client Worker typé (`src/workers/client.ts`) :** timeout adaptatif proportionnel à la taille (`20 s + 4 s/Mo`, plafonné à `90 s`), rafraîchissement du watchdog sur chaque message `progress`, annulation individuelle via `AbortSignal` sans tuer les tâches concurrentes, et séparation stricte erreur métier vs panne d'infrastructure (zéro re-calcul silencieux sur le thread principal en cas de ROM invalide).
 - **UI accessible :** barre `<progress>` (`role="status"`, `aria-live="polite"`) pilotée par le Worker pour NDS BLZ et Switch LZ4. **50 / 50 tests verts**.
 
+### 9.7 Phase 6 — Randomiseur v4 : Versionné, Sans Biais & Anti-Cycles
+- **PRNG & Settings String v4 (`SF4:v1:...`) :** *rejection sampling* sans biais modulo dans `SeededRng.nextInt`, versionnement explicite `RANDO_ALGO_VERSION = 'v1'` rétrocompatible avec les anciens codes `SF3:`, et snapshot SHA-256 de déterminisme (`tests/randomizer-v4.test.ts`).
+- **Validateur de graphe d'évolution (`src/core/randomizer/validator.ts`) :** DFS anti-auto-évolution et anti-cycles branché dans les randomiseurs G3 GBA et G4–G5 NDS (`evo.narc`), plus support des tables sauvages d'eau G2 GBC (9 o). **53 / 53 tests verts**.
+
 
 
 
