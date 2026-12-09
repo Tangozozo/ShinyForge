@@ -26,9 +26,11 @@ import {
 import { analyzeGbaRom, patchGbaRom, type GbaAnalysis } from './core/gba/patcher.ts';
 import { analyzeGbcRom, patchGbcRom, type GbcAnalysis } from './core/gbc/patcher.ts';
 import { encodeIpsPatch, type PatchHunk } from './core/ips.ts';
-import { normalizeHunks } from './core/hunks.ts';
 import { computeRerollPlan } from './core/math.ts';
+import { buildStreamingNdsBlob } from './core/nds/streaming.ts';
 import { safeStorage } from './core/storage.ts';
+import { PLATFORM_CATALOG, type AppState, type PlatformKind } from './platforms/types.ts';
+import { renderAsmTable, renderHexDiff, renderMetaList, renderWarningList } from './ui/inspector.ts';
 import { loadNdsOverlayTableFromSlices } from './core/nds/overlays.ts';
 import {
   analyzeNdsArm9,
@@ -263,19 +265,18 @@ function fmtHexAddr(n: number | null, pad = 6): string {
   return n === null ? 'Non trouvé' : `0x${n.toString(16).toUpperCase().padStart(pad, '0')}`;
 }
 
-function fmtBytes(bytes: Uint8Array): string {
-  const maxShow = 64;
-  const shown = bytes.length > maxShow ? bytes.subarray(0, maxShow) : bytes;
-  const hex = Array.from(shown, (b) => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
-  return bytes.length > maxShow ? `${hex} … (${bytes.length} o)` : hex;
-}
-
 function fmtSize(n: number): string {
   return n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} Mo` : `${(n / 1024).toFixed(0)} Ko`;
 }
 
 const MAX_GB_GBA_BYTES = 32 * 1024 * 1024;
 const MAX_NDS_ARM9_BYTES = 16 * 1024 * 1024;
+
+let appState: AppState = { phase: 'idle' };
+function setAppState(next: AppState) {
+  appState = next;
+  document.documentElement.dataset.appPhase = appState.phase;
+}
 
 function triggerDownloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -286,57 +287,10 @@ function triggerDownloadBlob(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-// Assemble a patched NDS Blob via File.slice() without copying 512 MB into RAM
-function buildStreamingNdsBlob(file: File, hunks: PatchHunk[]): Blob {
-  const sorted = normalizeHunks(hunks, file.size);
-  const parts: BlobPart[] = [];
-  let cursor = 0;
-  for (const h of sorted) {
-    if (h.offset > cursor) parts.push(file.slice(cursor, h.offset));
-    parts.push(h.after.buffer.slice(h.after.byteOffset, h.after.byteOffset + h.after.byteLength) as ArrayBuffer);
-    cursor = h.offset + h.after.length;
-  }
-  if (cursor < file.size) parts.push(file.slice(cursor));
-  return new Blob(parts, { type: 'application/octet-stream' });
-}
+const renderMetaRows = (rows: { label: string; value: string; isCode?: boolean }[]) =>
+  renderMetaList(romMeta, rows);
 
-function renderMetaRows(rows: { label: string; value: string; isCode?: boolean }[]) {
-  const frag = document.createDocumentFragment();
-  for (const row of rows) {
-    const div = document.createElement('div');
-    div.className = 'meta-row';
-    const dt = document.createElement('dt');
-    dt.textContent = row.label;
-    const dd = document.createElement('dd');
-    if (row.isCode) {
-      const code = document.createElement('code');
-      code.textContent = row.value;
-      dd.appendChild(code);
-    } else {
-      dd.textContent = row.value;
-    }
-    div.append(dt, dd);
-    frag.appendChild(div);
-  }
-  romMeta.replaceChildren(frag);
-  romMeta.classList.remove('hidden');
-}
-
-function renderWarnings(warnings: string[]) {
-  if (warnings.length === 0) {
-    romWarnings.replaceChildren();
-    romWarnings.classList.add('hidden');
-    return;
-  }
-  const frag = document.createDocumentFragment();
-  for (const w of warnings) {
-    const div = document.createElement('div');
-    div.textContent = w;
-    frag.appendChild(div);
-  }
-  romWarnings.replaceChildren(frag);
-  romWarnings.classList.remove('hidden');
-}
+const renderWarnings = (warnings: string[]) => renderWarningList(romWarnings, warnings);
 
 function renderDiagnostic(report: DiagnosticReport | null) {
   currentDiagnostic = report;
@@ -457,18 +411,10 @@ function updateRatePreview() {
 
   safeStorage.set('shinyforge-denom', String(clamped));
 
-  // Keep threshold hint accurate for the currently loaded generation
-  if (loadedKind === 'gbc') {
-    shinyThresholdHint.textContent = 'DVs shiny natifs G2 intacts';
-  } else if (loadedKind === 'gba' || loadedKind === 'nds') {
-    shinyThresholdHint.textContent = 'Seuil natif < 8 intact (G3–G5)';
-  } else if (loadedKind === 'ctr') {
-    shinyThresholdHint.textContent = 'Seuil natif < 16 intact (G6–G7)';
-  } else if (loadedKind === 'nx') {
-    shinyThresholdHint.textContent = 'Seuil natif < 16 · Expérimental (Switch)';
-  } else {
-    shinyThresholdHint.textContent = 'Seuils natifs intacts (DVs G2 · < 8 G3–G5 · < 16 G6–G9)';
-  }
+  // Keep threshold hint accurate for the currently loaded generation via PLATFORM_CATALOG
+  shinyThresholdHint.textContent = loadedKind
+    ? PLATFORM_CATALOG[loadedKind as PlatformKind].thresholdHint
+    : 'Seuils natifs intacts (DVs G2 · < 8 G3–G5 · < 16 G6–G9)';
 
   const notes: string[] = [];
   if (clamped === 1) {
@@ -822,75 +768,20 @@ function applyReadyPatchUi(patch: ActivePatch | null) {
 }
 
 function renderPatchViews(patch: ActivePatch) {
+  setAppState({ phase: 'patched', kind: patch.kind, fileName: loadedName });
   ipsSize.textContent = patch.ipsPatch
     ? `${patch.ipsPatch.length} o`
     : patch.supportsBps
       ? 'BPS (>16 Mo)'
       : 'N/A (>16 Mo)';
-  tabBtnAsm.textContent =
-    patch.kind === 'gbc'
-      ? 'Routine SM83 (GBC)'
-      : patch.kind === 'nds'
-        ? 'Patch ARM9 Thumb (NDS)'
-        : patch.kind === 'ctr'
-          ? 'Patch ARM11 (3DS code.ips)'
-          : patch.kind === 'nx'
-            ? 'Patch ARM64 (Switch IPS32)'
-            : 'Routine Thumb ARMv4T (GBA)';
+  tabBtnAsm.textContent = PLATFORM_CATALOG[patch.kind].asmTabLabel;
   syncSheetPanels();
-
-  const asmFrag = document.createDocumentFragment();
-  for (const line of patch.stub.lines) {
-    const tr = document.createElement('tr');
-    const tdOff = document.createElement('td');
-    tdOff.className = 'col-off';
-    tdOff.textContent = `0x${line.offset.toString(16).toUpperCase().padStart(6, '0')}`;
-    const tdHex = document.createElement('td');
-    tdHex.className = 'col-hex';
-    tdHex.textContent = line.hex;
-    const tdMnem = document.createElement('td');
-    tdMnem.className = 'col-mnem';
-    tdMnem.textContent = line.mnemonic;
-    const tdCmt = document.createElement('td');
-    tdCmt.className = 'col-cmt';
-    tdCmt.textContent = line.comment ? `; ${line.comment}` : '';
-    tr.append(tdOff, tdHex, tdMnem, tdCmt);
-    asmFrag.appendChild(tr);
-  }
-  asmBody.replaceChildren(asmFrag);
-
-  const diffFrag = document.createDocumentFragment();
-  const maxDiffShow = 30;
-  const shownHunks = patch.hunks.slice(0, maxDiffShow);
-  for (const hunk of shownHunks) {
-    const sec = document.createElement('div');
-    sec.className = 'diff-section';
-    const hdr = document.createElement('div');
-    hdr.className = 'diff-header';
-    const span = document.createElement('span');
-    span.textContent = hunk.label;
-    const code = document.createElement('code');
-    code.textContent = `0x${hunk.offset.toString(16).toUpperCase().padStart(6, '0')} · ${hunk.after.length} octets`;
-    hdr.append(span, code);
-    const del = document.createElement('div');
-    del.className = 'diff-line diff-del';
-    del.textContent = `- ${fmtBytes(hunk.before)}`;
-    const add = document.createElement('div');
-    add.className = 'diff-line diff-add';
-    add.textContent = `+ ${fmtBytes(hunk.after)}`;
-    sec.append(hdr, del, add);
-    diffFrag.appendChild(sec);
-  }
-  if (patch.hunks.length > maxDiffShow) {
-    const more = document.createElement('p');
-    more.className = 'rate-note';
-    more.textContent = `… et ${patch.hunks.length - maxDiffShow} autres blocs modifiés (Randomiseur).`;
-    diffFrag.appendChild(more);
-  }
-  diffBody.replaceChildren(diffFrag);
+  renderAsmTable(asmBody, patch.stub.lines);
+  renderHexDiff(diffBody, patch.hunks, 30);
 }
 
 async function handleFile(file: File) {
+  setAppState({ phase: 'analyzing', fileName: file.name });
   loadedFile = file;
   loadedName = file.name;
   loadedBytes = null;

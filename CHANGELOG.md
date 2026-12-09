@@ -2,6 +2,13 @@
 
 Toutes les évolutions notables de **ShinyForge** sont documentées dans ce fichier, selon le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnement sémantique ([SemVer](https://semver.org/)).
 
+## [4.4.0] — 2026-12-09
+### Refonte Architecture (Phase 4)
+- Création de `src/core/result.ts` (`Result<T, AppError>`, `isInfraError`) séparant erreurs métier et pannes d'infrastructure.
+- Extraction de `buildStreamingNdsBlob` & `planStreamingSlices` dans `src/core/nds/streaming.ts` (désormais testés unitairement).
+- Création de `src/platforms/types.ts` (`PLATFORM_CATALOG`, `PlatformAdapter`, machine d'état discriminée `AppState`) et extraction des renderers DOM dans `src/ui/inspector.ts` (`-109` lignes dans `src/main.ts`).
+- Ajout de `tests/architecture.test.ts` (**48 / 48 tests verts**).
+
 ## [4.3.0] — 2026-12-09
 ### Sécurité & Gouvernance GitHub (Phase 3)
 - Épinglage par SHA complet de toutes les GitHub Actions (`ci-deploy.yml`, `codeql.yml`).

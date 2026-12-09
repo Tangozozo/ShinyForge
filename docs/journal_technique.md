@@ -239,6 +239,9 @@ Suite de tests automatisés : **8 / 8 tests unitaires validés (`npm.cmd test`)*
 - **Durcissement web :** retrait de `data:` inutilisé dans `img-src 'self'` (`index.html`) et ajout de `public/_headers` (en-têtes HTTP complets `frame-ancestors 'none'`, `X-Content-Type-Options`, `Referrer-Policy`, `COOP`/`COEP`).
 - **Gouvernance communautaire :** création de `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, templates d'issues structurés (`rom-non-reconnue.yml` ingérant le rapport diagnostic anonyme, `bug-report.yml`) et `PULL_REQUEST_TEMPLATE.md`.
 
+### 9.5 Phase 4 — Refonte Architecture (`Result`, `PlatformCatalog`, `AppState` & Streaming NDS)
+- **Séparation cœur / UI :** extraction de `planStreamingSlices` + `buildStreamingNdsBlob` hors de `src/main.ts` vers `src/core/nds/streaming.ts` (testés unitairement), création de `src/core/result.ts` (`Result<T, AppError>` + `isInfraError`), `src/platforms/types.ts` (`PLATFORM_CATALOG`, `PlatformAdapter`, machine d'état `AppState`) et `src/ui/inspector.ts` (renderers ASM/Hex Diff/méta/alertes zéro `innerHTML`, `-109` lignes dans `main.ts`). **48 / 48 tests verts**.
+
 
 
 
