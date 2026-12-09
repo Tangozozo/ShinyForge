@@ -3,6 +3,10 @@
 </p>
 
 <p align="center">
+  <strong>🇫🇷 Français</strong> · <a href="README.en.md">🇬🇧 English</a>
+</p>
+
+<p align="center">
   <img src="https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
   <img src="https://img.shields.io/badge/100%25_Client--Side-Zero_Backend-16181D?style=flat-square" alt="100% Client-Side" />
@@ -57,6 +61,7 @@ $$R = \text{round}\left(\frac{\ln(1 - 1/K)}{\ln(1 - p_0)}\right)$$
 ## Documentation d'ingénierie & Post-Mortem Technique
 
 L'intégralité de la démarche d'ingénierie, des obstacles rencontrés lors des tests réels en émulateur et de leurs résolutions est disponible en deux formats :
+- **Matrice de Validation & Preuves :** [`docs/validation.md`](docs/validation.md)
 - **Dossier technique complet (Markdown) :** [`docs/journal_technique.md`](docs/journal_technique.md)
 - **Dossier technique exporté (PDF A4) :** [`docs/ShinyForge_Journal_Technique.pdf`](docs/ShinyForge_Journal_Technique.pdf)
 - **Audit & Roadmap :** [`docs/audit_roadmap.md`](docs/audit_roadmap.md)
@@ -95,7 +100,8 @@ L'intégralité de la démarche d'ingénierie, des obstacles rencontrés lors de
 - [x] **Lot R2 — G1 Game Boy & G2 GBC** *(Rouge/Bleu/Jaune + Or/Argent/Cristal)* : mode Randomiseur & QoL sur G1 et G2 (`src/core/randomizer/gb.ts`, table IDs internes 1–151 anti-MissingNo, sauvages G1 et G2 herbes 47 o avec BST ±15 % et sans légendaires, évolutions par échange niv. 37, taux capture, checksum `0x014E`), cumulable avec le taux shiny G2, et guides détaillés 3DS/Switch (console CFW & émulateurs).
 - [x] **Lot R3 — G4 & G5 NDS en streaming (`src/core/nds/narc.ts`, `src/core/randomizer/nds.ts`)** : parser NitroFS FNT/FAT/NARC via `File.slice()` (zéro chargement complet de 512 Mo) + sauvages (`encdata.narc` DPPl 424 o, HGSS 196 o, BW/BW2 232 o avec BST ±15 % et sans légendaires), évolutions par échange/beauté, taux capture, talents (sans Garde Mystik / Absentéisme / Début Calme / Défaitiste), dresseurs (+ boost niveau) et Spoiler Log `.txt` sur DPPl, HGSS, N/B et N2/B2.
 - [x] **Lot R4 — Mode Avancé / IronMON** : preset **IronMON** en 1 clic (`Off · QoL · Nuzlocke · Chaos · IronMON · Perso`), mélange des **Stats de base** (BST total strictement conservé), **Types aléatoires** (sans type `???` ni glitch G1/G2), et **Évolutions aléatoires** (G3–G5).
-- [ ] **Calibrage terrain Switch / ROM hacks** : validation sur vrais binaires `exefs/main` Switch (dont BDSP Unity IL2CPP) et ROM hacks communautaires via le rapport diagnostic anonyme.
+- [x] **v4.0 → v5.0 — Qualité, Preuves Machine & Produit (Phases 0 à 9)** : `normalizeHunks` + fix IPS `EOF`, stub GBA sans `r9` + fail-closed `pokeemerald`, **VMs Thumb-1 & SM83** (différentiel 1k seeds + Monte-Carlo 120k), **property-based tests & fuzzer structuré 600 cas**, CI durcie (SHA pinning, Dependabot, CodeQL, coverage > 92 %), `Result`/`PlatformCatalog`/`AppState`, Worker résilient + progression, Randomiseur v4 (`SF4:v1:`, anti-cycles DFS, eau G2), simulateur de chasse (`p50`/`p90`), **export ZIP SD 3DS**, liens `#cfg=`, **i18n FR/EN**, **PWA hors-ligne**, [`docs/validation.md`](docs/validation.md) et [`README.en.md`](README.en.md).
+- [ ] **Calibrage terrain Switch / matériel réel** : validation sur vrais binaires `exefs/main` Switch et consoles d'origine via `npm run validate:rom`.
 
 ---
 

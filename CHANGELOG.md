@@ -2,6 +2,13 @@
 
 Toutes les évolutions notables de **ShinyForge** sont documentées dans ce fichier, selon le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnement sémantique ([SemVer](https://semver.org/)).
 
+## [5.0.0] — 2026-12-09
+### Documentation Bilingue, Matrice de Preuves & PWA Hors-Ligne (Phase 9 — Sortie v5.0)
+- Création de `docs/validation.md` : matrice de validation transparente par jeu/génération (niveaux de preuve, protocole, sauvegarde `.sav`, retour arrière et contribution locale via `npm run validate:rom`).
+- Création de `README.en.md` (documentation complète en anglais) avec sélecteur `FR / EN` croisé dans `README.md`.
+- Réécriture et alignement intégral de `docs/audit_roadmap.md` sur le code réel (suppression de toute référence obsolète).
+- Mode **PWA 100 % hors-ligne** (`public/manifest.webmanifest`, `public/sw.js` same-origin, directive `manifest-src 'self'` dans la CSP et enregistrement automatique en production).
+
 ## [4.8.0] — 2026-12-09
 ### UX, Accessibilité & Internationalisation FR / EN (Phase 8)
 - Internationalisation FR / EN sans dépendance (`src/i18n/catalog.ts`) avec sélecteur instantané `FR / EN` dans la barre supérieure, détection de la langue du navigateur, persistance `safeStorage` et mise à jour de `<html lang>`.

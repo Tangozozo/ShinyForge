@@ -1398,3 +1398,10 @@ if (window.location.hash.startsWith('#cfg=')) {
 } else {
   updateRatePreview();
 }
+
+// Register offline-first PWA service worker over HTTPS (silently ignored if unavailable)
+if (window.location.protocol === 'https:' && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}

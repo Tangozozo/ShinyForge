@@ -1,0 +1,10 @@
+{
+  "name": "ShinyForge",
+  "short_name": "ShinyForge",
+  "description": "Patcher Shiny & Randomiseur Pokémon 100 % local (G1 → G9)",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f5f2",
+  "theme_color": "#111318"
+}

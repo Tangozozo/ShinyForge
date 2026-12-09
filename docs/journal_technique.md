@@ -259,6 +259,10 @@ Suite de tests automatisés : **8 / 8 tests unitaires validés (`npm.cmd test`)*
 - **Catalogue FR / EN (`src/i18n/catalog.ts`) :** bascule instantanée `FR ↔ EN` via `data-i18n` (`textContent` pur, zéro `innerHTML`), détection automatique de `navigator.language`, mise à jour de `<html lang>` et test strict de parité des clés (`tests/i18n.test.ts`).
 - **Préférences système :** prise en charge native de `prefers-color-scheme` au premier démarrage et `@media (prefers-reduced-motion: reduce)` dans `src/style.css`. **58 / 58 tests verts**.
 
+### 9.10 Phase 9 — Documentation Bilingue, `docs/validation.md` & PWA Hors-Ligne (`v5.0.0`)
+- **Preuves & documentation internationale :** publication de `docs/validation.md` (matrice reproductible par jeu, statut matériel réel, limites connues), de `README.en.md` (version anglaise complète) et synchronisation stricte de `docs/audit_roadmap.md`.
+- **PWA 100 % hors-ligne :** `public/manifest.webmanifest` + `public/sw.js` (cache *same-origin* uniquement, `manifest-src 'self'` dans la CSP). **58 / 58 tests verts (`v5.0.0`)**.
+
 
 
 
