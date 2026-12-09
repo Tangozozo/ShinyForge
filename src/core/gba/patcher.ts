@@ -4,6 +4,9 @@
 import {
   assembleGbaRerollStub,
   encodeThumbLongJump,
+  GBA_STUB_POOL_EXTRA,
+  GBA_STUB_POOL_MAGIC,
+  GBA_STUB_SIZE,
   type AssembledStub,
   type GbaStubRegisters,
 } from '../asm/thumb.ts';
@@ -217,9 +220,12 @@ function detectAlreadyPatchedGba(bytes: Uint8Array): { offset: number; extraRoll
       bytes[off + 0x2a] === 0x08 &&
       bytes[off + 0x2b] === 0x28
     ) {
-      const hasMagic = off + 0x68 <= bytes.length && view.getUint32(off + 0x64, true) === GBA_STUB_MAGIC;
+      if (off + GBA_STUB_SIZE <= bytes.length && view.getUint32(off + GBA_STUB_POOL_MAGIC, true) === GBA_STUB_MAGIC) {
+        return { offset: off, extraRolls: view.getUint32(off + GBA_STUB_POOL_EXTRA, true) };
+      }
+      const hasLegacyV5 = off + 0x68 <= bytes.length && view.getUint32(off + 0x64, true) === GBA_STUB_MAGIC;
       const isLegacy = bytes[off + 2] === 0x94 && bytes[off + 3] === 0x7a && bytes[off + 0x54] === 0x18 && bytes[off + 0x55] === 0x47;
-      if (hasMagic || isLegacy) {
+      if (hasLegacyV5 || isLegacy) {
         return { offset: off, extraRolls: view.getUint32(off + 0x58, true) };
       }
     }
@@ -249,7 +255,7 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
 
   // Scan Random() and free space ONCE (avoids re-scanning 32 MB ROMs across plugins + vanilla)
   const randomOffset = findRandomFunction(bytes);
-  const freeSpaceOffset = findFreeSpace(bytes, 0x68);
+  const freeSpaceOffset = findFreeSpace(bytes, GBA_STUB_SIZE);
 
   const pluginHit = detectGbaPlugin({ bytes, header, randomOffset, freeSpaceOffset });
   if (pluginHit && pluginHit.plugin.priority >= 100) {
@@ -312,15 +318,15 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
     );
   }
   if (freeSpaceOffset === null) {
-    warnings.push('Aucun bloc libre (0xFF, 104 octets) trouvé dans cette ROM.');
+    warnings.push(`Aucun bloc libre (0xFF, ${GBA_STUB_SIZE} octets) trouvé dans cette ROM.`);
   } else {
-    const ptrRef = findRomPointerIntoRange(bytes, freeSpaceOffset, 0x68);
+    const ptrRef = findRomPointerIntoRange(bytes, freeSpaceOffset, GBA_STUB_SIZE);
     if (ptrRef !== null) {
       warnings.push(
         `Attention : un pointeur ROM à 0x${ptrRef.toString(16).toUpperCase()} référence le bloc 0xFF candidat (0x${freeSpaceOffset.toString(16).toUpperCase()}). Vérifie la ROM en émulateur.`
       );
     }
-    if (freeSpaceOffset + 0x68 > 0xffffff) {
+    if (freeSpaceOffset + GBA_STUB_SIZE > 0xffffff) {
       warnings.push(
         'Espace libre au-delà de 16 Mo : export ROM .gba et patch .bps actifs (.ips limité à 16 Mo).'
       );

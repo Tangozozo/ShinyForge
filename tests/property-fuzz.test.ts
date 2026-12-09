@@ -6,6 +6,7 @@ import test from 'node:test';
 import { computeCrc32, encodeBpsPatch } from '../src/core/bps.ts';
 import { readAscii, readAsciiDiagnostic } from '../src/core/bytes.ts';
 import { parse3dsHeader } from '../src/core/ctr/patcher.ts';
+import { GBA_STUB_SIZE } from '../src/core/asm/thumb.ts';
 import { analyzeGbaRom, findRomPointerIntoRange } from '../src/core/gba/patcher.ts';
 import { analyzeGbcRom } from '../src/core/gbc/patcher.ts';
 import { encodeIpsPatch, type PatchHunk } from '../src/core/ips.ts';
@@ -304,15 +305,15 @@ test('Phase 2 Hardening: GBA free-space pointer guard & readAsciiDiagnostic non-
   }
   const cleanAn = analyzeGbaRom(rom);
   assert.ok(cleanAn.freeSpaceOffset !== null);
-  assert.equal(findRomPointerIntoRange(rom, cleanAn.freeSpaceOffset, 0x68), null);
+  assert.equal(findRomPointerIntoRange(rom, cleanAn.freeSpaceOffset, GBA_STUB_SIZE), null);
 
   // Inject a ROM pointer targeting `0x08000000 + freeSpaceOffset + 4`:
   // findFreeSpace must skip the referenced block and pick a clean one instead
   new DataView(rom.buffer).setUint32(0x1000, (0x08000000 + cleanAn.freeSpaceOffset + 4) >>> 0, true);
-  assert.equal(findRomPointerIntoRange(rom, cleanAn.freeSpaceOffset, 0x68), 0x1000);
+  assert.equal(findRomPointerIntoRange(rom, cleanAn.freeSpaceOffset, GBA_STUB_SIZE), 0x1000);
   const relocatedAn = analyzeGbaRom(rom);
   assert.ok(relocatedAn.freeSpaceOffset !== null && relocatedAn.freeSpaceOffset !== cleanAn.freeSpaceOffset);
-  assert.equal(findRomPointerIntoRange(rom, relocatedAn.freeSpaceOffset, 0x68), null);
+  assert.equal(findRomPointerIntoRange(rom, relocatedAn.freeSpaceOffset, GBA_STUB_SIZE), null);
   assert.ok(!relocatedAn.warnings.some((w) => w.includes('pointeur ROM')));
 
   // When ONLY one 0xFF block exists and is referenced, fallback warns explicitly

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assembleThumbMod25 } from '../src/core/asm/thumb.ts';
 import { computeCrc32, encodeBpsPatch } from '../src/core/bps.ts';
+import { GBA_STUB_POOL_EXTRA, GBA_STUB_POOL_MAGIC } from '../src/core/asm/thumb.ts';
 import { GBA_STUB_MAGIC, UNBOUNDED_ROLLS } from '../src/core/constants.ts';
 import { normalizeHunks } from '../src/core/hunks.ts';
 import { createSafeStorage } from '../src/core/storage.ts';
@@ -197,8 +198,9 @@ test('G3 GBA: injects ARMv4T CreateBoxMon hook and produces valid IPS', () => {
 
   const stubView = new DataView(result.stub.bytes.buffer);
   assert.equal(stubView.getUint16(0x2a, true), 0x2808);
-  assert.equal(stubView.getUint16(0x54, true), 0x4718);
-  assert.equal(stubView.getUint32(0x58, true), 81);
+  assert.equal(stubView.getUint16(0x38, true), 0x88c1); // ldrh r1, [r0, #6] (REG_VCOUNT guard)
+  assert.equal(stubView.getUint16(0x60, true), 0x4718);
+  assert.equal(stubView.getUint32(GBA_STUB_POOL_EXTRA, true), 81);
   assert.deepEqual(applyIps(original, result.ipsPatch), result.patched);
 });
 
@@ -1840,8 +1842,9 @@ test('Phase 0 P0: IPS adjacent 0x454F45/0x454F46 EOF regression, fail-closed GBA
   const goodRes = patchGbaRom(goodRom, analyzeGbaRom(goodRom), 100);
   const sv = new DataView(goodRes.stub.bytes.buffer, goodRes.stub.bytes.byteOffset);
   assert.equal(sv.getUint16(0x16, true), 0x940a); // str r4, [sp, #0x28]
-  assert.equal(sv.getUint16(0x4a, true), 0x1c21); // mov r1, r4 (restores r1 = OTID)
-  assert.equal(sv.getUint32(0x64, true), GBA_STUB_MAGIC);
+  assert.equal(sv.getUint16(0x3a, true), 0x296e); // cmp r1, #110 (VBlank-safe window)
+  assert.equal(sv.getUint16(0x56, true), 0x1c21); // mov r1, r4 (restores r1 = OTID)
+  assert.equal(sv.getUint32(GBA_STUB_POOL_MAGIC, true), GBA_STUB_MAGIC);
   assert.equal(analyzeGbaRom(goodRes.patched).alreadyPatched, true);
 
   // 3. safeStorage survives SecurityError on getItem/setItem and falls back to memory

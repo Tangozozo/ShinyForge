@@ -83,6 +83,10 @@ function hex32(w: number): string {
     .join(' ');
 }
 
+export const GBA_STUB_SIZE = 0x74;
+export const GBA_STUB_POOL_EXTRA = 0x64;
+export const GBA_STUB_POOL_MAGIC = 0x70;
+
 export interface GbaStubRegisters {
   rBase?: number;       // gSaveBlock2 pointer register (default r2)
   rBoxMon?: number;     // boxMon pointer register (default r7)
@@ -93,8 +97,9 @@ export interface GbaStubRegisters {
 // Builds the CreateBoxMon ARMv4T Thumb hook routine:
 // Entry: rBase = gSaveBlock2Ptr, rBoxMon = boxMon ([rBoxMon,#0] = personality).
 // Re-executes the displaced playerTrainerId load, stores otId directly at [sp, #(otIdSpOffset+16)]
-// (no r9 dependency), rerolls boxMon->personality up to `extraRolls` times until vanilla
-// ((otId^pid)_lo ^ _hi) < 8, and restores rOut = OTID before returning.
+// (no r9 dependency), guards REG_VCOUNT < 110 before each reroll so VBlank never splits PID/IVs
+// (prevents Method 2/4 on starters & static encounters), rerolls boxMon->personality up to
+// `extraRolls` times until vanilla ((otId^pid)_lo ^ _hi) < 8, and restores rOut = OTID.
 export function assembleGbaRerollStub(
   stubRomOffset: number,
   randomRomOffset: number,
@@ -118,17 +123,18 @@ export function assembleGbaRerollStub(
   }
 
   const checkOff = 0x1e;
-  const doneOff = 0x48;
-  const bxR3Off = 0x56;
-  const poolExtra = 0x58;
-  const poolRand = 0x5c;
-  const poolRet = 0x60;
-  const poolMagic = 0x64;
+  const waitVcountOff = 0x38;
+  const doneOff = 0x54;
+  const bxR3Off = 0x62;
+  const poolExtra = GBA_STUB_POOL_EXTRA;
+  const poolRand = 0x68;
+  const poolRet = 0x6c;
+  const poolMagic = GBA_STUB_POOL_MAGIC;
 
   const randomThumbAddr = ((0x08000000 + randomRomOffset) | 1) >>> 0;
   const returnThumbAddr = ((0x08000000 + returnRomOffset) | 1) >>> 0;
 
-  const out = new Uint8Array(0x68);
+  const out = new Uint8Array(GBA_STUB_SIZE);
   const view = new DataView(out.buffer);
   const lines: AsmLine[] = [];
 
@@ -185,23 +191,32 @@ export function assembleGbaRerollStub(
   emit16(0x30, encodeCondBranch(0xd0, 0x30, doneOff), 'beq done', 'plus de relances');
   emit16(0x32, 0x3e01, 'sub r6, #1');
 
-  emit16(0x34, encodeLdrPc(3, 0x34, poolRand), `ldr r3, =0x${randomThumbAddr.toString(16)}`);
-  emitBL(0x36, bxR3Off, 'bl _bx_r3', 'Random() -> PID bas');
-  emit16(0x3a, 0x1c05, 'mov r5, r0');
-  emit16(0x3c, encodeLdrPc(3, 0x3c, poolRand), `ldr r3, =0x${randomThumbAddr.toString(16)}`);
-  emitBL(0x3e, bxR3Off, 'bl _bx_r3', 'Random() -> PID haut');
-  emit16(0x42, 0x0400, 'lsl r0, r0, #16');
-  emit16(0x44, 0x4305, 'orr r5, r0', 'nouveau PID 32-bit');
-  emit16(0x46, encodeUncondBranch(0x46, checkOff), 'b check_shiny');
+  // Wait for safe GBA display scanline (REG_VCOUNT < 110, >= 50 scanlines / ~61k cycles before VBlank at 160)
+  // so VBlankIntr never fires between PID and IVs in CreateBoxMon (prevents Method 2/4 on starters & static encounters).
+  emit16(0x34, 0x2004, 'mov r0, #4');
+  emit16(0x36, 0x0600, 'lsl r0, r0, #24', 'r0 = 0x04000000 (GBA I/O)');
+  emit16(waitVcountOff, 0x88c1, 'ldrh r1, [r0, #6]', 'wait_vcount: r1 = REG_VCOUNT');
+  emit16(0x3a, 0x296e, 'cmp r1, #110', 'fenêtre sûre avant VBlank (160)');
+  emit16(0x3c, encodeCondBranch(0xd2, 0x3c, waitVcountOff), 'bcs wait_vcount', 'attend scanline < 110');
+  emit16(0x3e, 0x46c0, 'nop', 'alignement pool');
 
-  emit16(0x48, 0x6005 | (rBoxMon << 3), `str r5, [r${rBoxMon}, #0]`, 'done: écrit boxMon->personality');
-  emit16(0x4a, 0x1c20 | rOut, `mov r${rOut}, r4`, `restaure r${rOut} = OTID (post-condition)`);
-  emit16(0x4c, 0xbc70, 'pop {r4-r6}');
-  emit16(0x4e, 0xbc08, 'pop {r3}');
-  emit16(0x50, 0x469e, 'mov lr, r3', 'restaure lr sans écraser r0..r2');
-  emit16(0x52, encodeLdrPc(3, 0x52, poolRet), `ldr r3, =0x${returnThumbAddr.toString(16)}`);
-  emit16(0x54, 0x4718, 'bx r3', 'retour dans CreateBoxMon');
-  emit16(0x56, 0x4718, 'bx r3', '_bx_r3 (veneer ARMv4T)');
+  emit16(0x40, encodeLdrPc(3, 0x40, poolRand), `ldr r3, =0x${randomThumbAddr.toString(16)}`);
+  emitBL(0x42, bxR3Off, 'bl _bx_r3', 'Random() -> PID bas');
+  emit16(0x46, 0x1c05, 'mov r5, r0');
+  emit16(0x48, encodeLdrPc(3, 0x48, poolRand), `ldr r3, =0x${randomThumbAddr.toString(16)}`);
+  emitBL(0x4a, bxR3Off, 'bl _bx_r3', 'Random() -> PID haut');
+  emit16(0x4e, 0x0400, 'lsl r0, r0, #16');
+  emit16(0x50, 0x4305, 'orr r5, r0', 'nouveau PID 32-bit');
+  emit16(0x52, encodeUncondBranch(0x52, checkOff), 'b check_shiny');
+
+  emit16(0x54, 0x6005 | (rBoxMon << 3), `str r5, [r${rBoxMon}, #0]`, 'done: écrit boxMon->personality');
+  emit16(0x56, 0x1c20 | rOut, `mov r${rOut}, r4`, `restaure r${rOut} = OTID (post-condition)`);
+  emit16(0x58, 0xbc70, 'pop {r4-r6}');
+  emit16(0x5a, 0xbc08, 'pop {r3}');
+  emit16(0x5c, 0x469e, 'mov lr, r3', 'restaure lr sans écraser r0..r2');
+  emit16(0x5e, encodeLdrPc(3, 0x5e, poolRet), `ldr r3, =0x${returnThumbAddr.toString(16)}`);
+  emit16(0x60, 0x4718, 'bx r3', 'retour dans CreateBoxMon');
+  emit16(0x62, 0x4718, 'bx r3', '_bx_r3 (veneer ARMv4T)');
 
   emit32(poolExtra, extraRolls >>> 0, `.word 0x${(extraRolls >>> 0).toString(16)}`, `${extraRolls} relances`);
   emit32(poolRand, randomThumbAddr, `.word 0x${randomThumbAddr.toString(16)}`, 'Random() | 1');

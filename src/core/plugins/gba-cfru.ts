@@ -1,6 +1,7 @@
 // GBA Plugin: CFRU (Complete FireRed Upgrade — Pokémon Unbound, Radical Red, etc.).
 // Detects GCC-compiled CreateBoxMon / expanded 32 MB FireRed ROMs and flags >16 MB IPS limits.
 
+import { GBA_STUB_SIZE } from '../asm/thumb.ts';
 import { findPattern, matchesAt, parseHexPattern } from './matcher.ts';
 import type { GbaPluginContext, GbaRomPlugin, PluginDetection } from './types.ts';
 
@@ -61,7 +62,7 @@ export const gbaCfruPlugin: GbaRomPlugin<GbaHookPluginData> = {
     if (hookOffset === null) return null;
 
     const warnings =
-      ctx.freeSpaceOffset + 0x64 > 0xffffff
+      ctx.freeSpaceOffset + GBA_STUB_SIZE > 0xffffff
         ? ['ROM GBA > 16 Mo (CFRU) : export ROM .gba et patch .bps actifs (.ips limité à 16 Mo).']
         : undefined;
 

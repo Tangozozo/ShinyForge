@@ -82,6 +82,7 @@ export class ThumbVm {
 
   readU16(addr: number): number {
     const a = addr >>> 0;
+    if (a === 0x04000006) return 0; // GBA REG_VCOUNT (scanline 0 in VM)
     if (a >= this.codeBase && a + 2 <= this.codeBase + this.code.length) {
       return this.codeView.getUint16(a - this.codeBase, true);
     }
@@ -279,6 +280,12 @@ export class ThumbVm {
         const rb = (insn >>> 3) & 7;
         const rd = insn & 7;
         this.regs[rd] = this.readU8(this.regs[rb] + imm5);
+      } else if ((insn & 0xf800) === 0x8800) {
+        // LDRH Rd, [Rb, #imm5*2]
+        const imm5 = (insn >>> 6) & 31;
+        const rb = (insn >>> 3) & 7;
+        const rd = insn & 7;
+        this.regs[rd] = this.readU16(this.regs[rb] + imm5 * 2);
       } else if ((insn & 0xf800) === 0x9000) {
         // STR Rd, [SP, #imm8*4]
         const rd = (insn >>> 8) & 7;
