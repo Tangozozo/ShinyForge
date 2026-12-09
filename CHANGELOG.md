@@ -2,6 +2,12 @@
 
 Toutes les évolutions notables de **ShinyForge** sont documentées dans ce fichier, selon le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnement sémantique ([SemVer](https://semver.org/)).
 
+## [4.5.0] — 2026-12-09
+### Worker Résilient, Progression & Mobile (Phase 5)
+- Création de `src/workers/client.ts` (`createWorkerClient`, `WorkerTaskError`, `computeAdaptiveTimeoutMs`, `shouldFallbackToMainThread`) : timeout proportionnel à la taille (20–90 s), watchdog réinitialisé à chaque événement `progress`, annulation par `AbortSignal` sans tuer les requêtes sœurs, et fallback main-thread restreint aux seuls environnements sans Web Worker.
+- Barre `<progress>` accessible (`role="status"`, `aria-live="polite"`) dans l'UI pour les tâches lourdes NDS BLZ & Switch LZ4.
+- Ajout de `tests/worker-client.test.ts` (**50 / 50 tests verts**).
+
 ## [4.4.0] — 2026-12-09
 ### Refonte Architecture (Phase 4)
 - Création de `src/core/result.ts` (`Result<T, AppError>`, `isInfraError`) séparant erreurs métier et pannes d'infrastructure.

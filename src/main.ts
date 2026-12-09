@@ -74,12 +74,12 @@ import {
   type TrainerMode,
   type WildMode,
 } from './core/randomizer/types.ts';
-import type {
-  WorkerOp,
-  WorkerPayload,
-  WorkerResponse,
-  WorkerResultMap,
-} from './workers/patch.worker.ts';
+import {
+  createWorkerClient,
+  shouldFallbackToMainThread,
+  WorkerTaskError,
+} from './workers/client.ts';
+import type { WorkerOp, WorkerPayload, WorkerResultMap } from './workers/patch.worker.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -91,6 +91,9 @@ const dropzone = $<HTMLDivElement>('dropzone');
 const fileInput = $<HTMLInputElement>('file-input');
 const btnTheme = $<HTMLButtonElement>('btn-theme');
 const romMeta = $<HTMLDListElement>('rom-meta');
+const workerProgressWrap = $<HTMLDivElement>('worker-progress-wrap');
+const workerProgress = $<HTMLProgressElement>('worker-progress');
+const workerProgressLabel = $<HTMLSpanElement>('worker-progress-label');
 const romWarnings = $<HTMLDivElement>('rom-warnings');
 const romDiagnostic = $<HTMLDivElement>('rom-diagnostic');
 const diagList = $<HTMLUListElement>('diag-list');
@@ -186,56 +189,31 @@ let currentDiagnostic: DiagnosticReport | null = null;
 let currentPatch: ActivePatch | null = null;
 let activeTab: 'asm' | 'diff' | 'guide' | 'guide-nx' = 'guide';
 
-// Lazy-initialized Web Worker with end-to-end typing, 20 s safety timeout, and zero-copy transfers
-let patchWorker: Worker | null = null;
-let workerSeq = 0;
+// Resilient Web Worker client with adaptive timeout, progress watchdog, AbortSignal & safe error classification
+const workerClient = createWorkerClient(
+  () => new Worker(new URL('./workers/patch.worker.ts', import.meta.url), { type: 'module' })
+);
 let patchRenderSeq = 0;
+let activePatchAbort: AbortController | null = null;
 
-function resetWorker() {
-  patchWorker?.terminate();
-  patchWorker = null;
+function setWorkerProgress(percent: number | null, label = '') {
+  if (percent === null) {
+    workerProgressWrap.classList.add('hidden');
+    workerProgress.value = 0;
+    return;
+  }
+  workerProgress.value = Math.max(0, Math.min(100, percent));
+  workerProgressLabel.textContent = label || 'Traitement en cours…';
+  workerProgressWrap.classList.remove('hidden');
 }
 
 function runInWorker<K extends WorkerOp>(
   req: Extract<WorkerPayload, { op: K }>,
-  transfer: Transferable[] = []
+  opts: { transfer?: Transferable[]; byteSize?: number; signal?: AbortSignal } = {}
 ): Promise<WorkerResultMap[K]> {
-  return new Promise((resolve, reject) => {
-    try {
-      if (!patchWorker) {
-        patchWorker = new Worker(new URL('./workers/patch.worker.ts', import.meta.url), {
-          type: 'module',
-        });
-      }
-      const id = ++workerSeq;
-      const timer = setTimeout(() => {
-        cleanup();
-        resetWorker();
-        reject(new Error('Délai dépassé dans le Web Worker (20 s).'));
-      }, 20_000);
-      const onMessage = (e: MessageEvent<WorkerResponse>) => {
-        if (e.data.id !== id) return;
-        cleanup();
-        if (e.data.ok) resolve(e.data.result as WorkerResultMap[K]);
-        else reject(new Error(e.data.error));
-      };
-      const onError = (err: ErrorEvent) => {
-        cleanup();
-        resetWorker();
-        reject(new Error(err.message || 'Erreur Web Worker'));
-      };
-      const cleanup = () => {
-        clearTimeout(timer);
-        patchWorker?.removeEventListener('message', onMessage);
-        patchWorker?.removeEventListener('error', onError);
-      };
-      patchWorker.addEventListener('message', onMessage);
-      patchWorker.addEventListener('error', onError);
-      patchWorker.postMessage({ ...req, id }, transfer);
-    } catch (err) {
-      resetWorker();
-      reject(err);
-    }
+  return workerClient.run(req, {
+    ...opts,
+    onProgress: (pct, stage) => setWorkerProgress(pct, stage),
   });
 }
 
@@ -614,16 +592,28 @@ function updateRatePreview() {
         const anSnap = ndsAnalysis;
         const fileSnap = loadedFile;
         const randoIdxSnap = ndsRandoIndex;
+        activePatchAbort?.abort();
+        activePatchAbort = new AbortController();
+        const patchSignal = activePatchAbort.signal;
+        setWorkerProgress(10, wantNdsRando ? 'Patch ARM9 + NARCs en cours…' : 'Recompression BLZ en cours…');
         const arm9Promise =
           anSnap.arm9Compressed && anSnap.mode !== 'inplace-counters'
-            ? runInWorker({
-                op: 'patch-nds',
-                headerBytes: hdrSnap,
-                arm9Raw: arm9Snap,
-                analysis: anSnap,
-                denom: clamped,
-                options: { unlockShinyLocks },
-              }).catch(() => patchNdsArm9(hdrSnap, arm9Snap, anSnap, clamped, { unlockShinyLocks }))
+            ? runInWorker(
+                {
+                  op: 'patch-nds',
+                  headerBytes: hdrSnap,
+                  arm9Raw: arm9Snap,
+                  analysis: anSnap,
+                  denom: clamped,
+                  options: { unlockShinyLocks },
+                },
+                { byteSize: arm9Snap.length, signal: patchSignal }
+              ).catch((err) => {
+                if (shouldFallbackToMainThread(err)) {
+                  return patchNdsArm9(hdrSnap, arm9Snap, anSnap, clamped, { unlockShinyLocks });
+                }
+                throw err;
+              })
             : Promise.resolve(patchNdsArm9(hdrSnap, arm9Snap, anSnap, clamped, { unlockShinyLocks }));
         const randoPromise =
           wantNdsRando && randoIdxSnap && fileSnap
@@ -637,6 +627,7 @@ function updateRatePreview() {
         void Promise.all([arm9Promise, randoPromise])
           .then(([res, rRes]) => {
             if (seq !== patchRenderSeq) return;
+            setWorkerProgress(null);
             const allHunks = rRes ? [...res.hunks, ...rRes.hunks] : res.hunks;
             if (rRes) {
               const parts: string[] = [];
@@ -665,6 +656,8 @@ function updateRatePreview() {
           })
           .catch((err) => {
             if (seq !== patchRenderSeq) return;
+            setWorkerProgress(null);
+            if (err instanceof WorkerTaskError && err.kind === 'aborted') return;
             romWarnings.textContent = err instanceof Error ? err.message : String(err);
             romWarnings.classList.remove('hidden');
           });
@@ -823,11 +816,18 @@ async function handleFile(file: File) {
       // Compute SHA-256 only if needed later; transfer buffer zero-copy to Worker (-50% peak RAM)
       const diagHashPromise = computeSha256Hex(nsoBytes.subarray(0, Math.min(nsoBytes.length, 0x4000)));
       try {
-        nxAnalysis = await runInWorker({ op: 'analyze-nx', nsoBytes }, [nsoBytes.buffer]);
-      } catch {
-        // Re-read only on fallback since transferred buffer is detached
+        setWorkerProgress(10, 'Décompression LZ4 & scan AArch64…');
+        nxAnalysis = await runInWorker(
+          { op: 'analyze-nx', nsoBytes },
+          { transfer: [nsoBytes.buffer], byteSize: nsoBytes.length }
+        );
+      } catch (err) {
+        if (!shouldFallbackToMainThread(err)) throw err;
+        // Re-read only when Worker API is unavailable since transferred buffer is detached
         const fallbackBytes = new Uint8Array(await file.arrayBuffer());
         nxAnalysis = analyzeSwitchNso(fallbackBytes);
+      } finally {
+        setWorkerProgress(null);
       }
       loadedBytes = null;
       const { header, isRareColorOffset, sites, textSize, warnings } = nxAnalysis;
@@ -914,9 +914,16 @@ async function handleFile(file: File) {
       loadedNdsHeader = hdrBuf;
       loadedBytes = arm9Buf;
       try {
-        ndsAnalysis = await runInWorker({ op: 'analyze-nds', header, arm9Raw: arm9Buf });
-      } catch {
+        setWorkerProgress(10, 'Analyse ARM9 & décompression BLZ…');
+        ndsAnalysis = await runInWorker(
+          { op: 'analyze-nds', header, arm9Raw: arm9Buf },
+          { byteSize: arm9Buf.length }
+        );
+      } catch (err) {
+        if (!shouldFallbackToMainThread(err)) throw err;
         ndsAnalysis = analyzeNdsArm9(header, arm9Buf);
+      } finally {
+        setWorkerProgress(null);
       }
       const readNdsSlice = async (start: number, end: number) =>
         new Uint8Array(await file.slice(start, end).arrayBuffer());

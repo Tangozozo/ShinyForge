@@ -1,5 +1,5 @@
 // Web Worker offloading heavy binary tasks (NDS BLZ analysis/recompression & Switch NSO0 LZ4/ARM64)
-// off the main UI thread with end-to-end compile-time typing.
+// off the main UI thread with end-to-end compile-time typing, progress events, and error classification.
 
 import {
   analyzeNdsArm9,
@@ -34,27 +34,42 @@ export type WorkerPayload =
 export type WorkerRequest = WorkerPayload & { id: number };
 
 export type WorkerResponse =
-  | { id: number; ok: true; result: WorkerResultMap[WorkerOp] }
-  | { id: number; ok: false; error: string };
+  | { id: number; type: 'progress'; percent: number; stage: string }
+  | { id: number; type: 'result'; ok: true; result: WorkerResultMap[WorkerOp] }
+  | { id: number; type: 'result'; ok: false; error: string; errorKind: 'domain' | 'infra' };
+
+function postProgress(id: number, percent: number, stage: string) {
+  const msg: WorkerResponse = { id, type: 'progress', percent, stage };
+  self.postMessage(msg);
+}
 
 self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
   const req = event.data;
   try {
     let result: WorkerResultMap[WorkerOp];
     if (req.op === 'analyze-nds') {
+      postProgress(req.id, 20, 'Analyse ARM9 & décompression BLZ…');
       result = analyzeNdsArm9(req.header, req.arm9Raw);
+      postProgress(req.id, 100, 'Analyse NDS terminée');
     } else if (req.op === 'patch-nds') {
+      postProgress(req.id, 20, 'Injection du hook & recompression BLZ en place…');
       result = patchNdsArm9(req.headerBytes, req.arm9Raw, req.analysis, req.denom, req.options);
+      postProgress(req.id, 100, 'Recompression BLZ vérifiée');
     } else {
+      postProgress(req.id, 20, 'Décompression LZ4 & scan AArch64…');
       result = analyzeSwitchNso(req.nsoBytes);
+      postProgress(req.id, 100, 'Analyse Switch terminée');
     }
-    const msg: WorkerResponse = { id: req.id, ok: true, result };
+    const msg: WorkerResponse = { id: req.id, type: 'result', ok: true, result };
     self.postMessage(msg);
   } catch (err) {
+    const isOom = err instanceof RangeError;
     const msg: WorkerResponse = {
       id: req.id,
+      type: 'result',
       ok: false,
       error: err instanceof Error ? err.message : String(err),
+      errorKind: isOom ? 'infra' : 'domain',
     };
     self.postMessage(msg);
   }

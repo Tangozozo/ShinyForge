@@ -242,6 +242,10 @@ Suite de tests automatisés : **8 / 8 tests unitaires validés (`npm.cmd test`)*
 ### 9.5 Phase 4 — Refonte Architecture (`Result`, `PlatformCatalog`, `AppState` & Streaming NDS)
 - **Séparation cœur / UI :** extraction de `planStreamingSlices` + `buildStreamingNdsBlob` hors de `src/main.ts` vers `src/core/nds/streaming.ts` (testés unitairement), création de `src/core/result.ts` (`Result<T, AppError>` + `isInfraError`), `src/platforms/types.ts` (`PLATFORM_CATALOG`, `PlatformAdapter`, machine d'état `AppState`) et `src/ui/inspector.ts` (renderers ASM/Hex Diff/méta/alertes zéro `innerHTML`, `-109` lignes dans `main.ts`). **48 / 48 tests verts**.
 
+### 9.6 Phase 5 — Worker Résilient, Progression & Mobile
+- **Client Worker typé (`src/workers/client.ts`) :** timeout adaptatif proportionnel à la taille (`20 s + 4 s/Mo`, plafonné à `90 s`), rafraîchissement du watchdog sur chaque message `progress`, annulation individuelle via `AbortSignal` sans tuer les tâches concurrentes, et séparation stricte erreur métier vs panne d'infrastructure (zéro re-calcul silencieux sur le thread principal en cas de ROM invalide).
+- **UI accessible :** barre `<progress>` (`role="status"`, `aria-live="polite"`) pilotée par le Worker pour NDS BLZ et Switch LZ4. **50 / 50 tests verts**.
+
 
 
 

@@ -56,6 +56,10 @@
             </div>
 
             <dl id="rom-meta" class="meta-list hidden"></dl>
+            <div id="worker-progress-wrap" class="progress-wrap hidden" role="status" aria-live="polite">
+              <span id="worker-progress-label" class="progress-label">Traitement en cours…</span>
+              <progress id="worker-progress" max="100" value="0"></progress>
+            </div>
             <div id="rom-warnings" class="notice-warn hidden" role="alert"></div>
             <div id="rom-diagnostic" class="diag-box hidden">
               <div class="diag-head">
