@@ -2,6 +2,12 @@
 
 Toutes les évolutions notables de **ShinyForge** sont documentées dans ce fichier, selon le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnement sémantique ([SemVer](https://semver.org/)).
 
+## [4.8.0] — 2026-12-09
+### UX, Accessibilité & Internationalisation FR / EN (Phase 8)
+- Internationalisation FR / EN sans dépendance (`src/i18n/catalog.ts`) avec sélecteur instantané `FR / EN` dans la barre supérieure, détection de la langue du navigateur, persistance `safeStorage` et mise à jour de `<html lang>`.
+- Respect natif de `prefers-color-scheme` (thème initial OS) et `@media (prefers-reduced-motion: reduce)` dans `src/style.css`.
+- Ajout de `tests/i18n.test.ts` garantissant la parité stricte des clés FR/EN et la correspondance exacte de tous les `data-i18n` de `index.html` (**58 / 58 tests verts**).
+
 ## [4.7.0] — 2026-12-09
 ### Fonctionnalités Phare Produit (Phase 7)
 - **Simulateur de chasse statistique (`computeHuntStats`)** : affichage en direct de la médiane (`p50`) et du 90e percentile (`p90`) de rencontres dans l'UI.

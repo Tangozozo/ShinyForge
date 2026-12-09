@@ -31,6 +31,9 @@
         </nav>
 
         <div class="topbar-actions">
+          <button type="button" id="btn-lang" class="btn-demo" aria-label="Switch language (FR / EN)">
+            EN
+          </button>
           <button type="button" id="btn-theme" class="btn-demo" aria-pressed="false">
             Fond noir
           </button>
@@ -41,8 +44,8 @@
         <div class="rail">
           <section class="block block-rom">
             <div class="block-head">
-              <h2>Cartouche ROM</h2>
-              <span class="hint-inline">Fichier local uniquement</span>
+              <h2 data-i18n="rom.title">Cartouche ROM</h2>
+              <span class="hint-inline" data-i18n="rom.localOnly">Fichier local uniquement</span>
             </div>
 
             <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Déposer une ROM GBC, GBA, NDS, 3DS, code.bin ou exefs/main Switch">
@@ -52,7 +55,7 @@
                 <path d="M4 16v3h16v-3" />
               </svg>
               <p class="drop-title">Dépose <code>.gbc</code>, <code>.gba</code>, <code>.nds</code>, <code>.3ds</code>, <code>code.bin</code> ou <code>main</code> (Switch)</p>
-              <p class="drop-sub">G2 → G9 (GBC · GBA · NDS · 3DS · Switch 1 NSO0) — 100 % local.</p>
+              <p class="drop-sub" data-i18n="rom.dropSub">G1 → G9 (GB · GBC · GBA · NDS · 3DS · Switch 1 NSO0) — 100 % local.</p>
             </div>
 
             <dl id="rom-meta" class="meta-list hidden"></dl>
@@ -63,8 +66,8 @@
             <div id="rom-warnings" class="notice-warn hidden" role="alert"></div>
             <div id="rom-diagnostic" class="diag-box hidden">
               <div class="diag-head">
-                <strong>Diagnostic scanners</strong>
-                <button type="button" id="btn-copy-diag" class="btn-diag-copy">
+                <strong data-i18n="rom.diagTitle">Diagnostic scanners</strong>
+                <button type="button" id="btn-copy-diag" class="btn-diag-copy" data-i18n="rom.copyDiag">
                   Copier le rapport anonyme
                 </button>
               </div>
@@ -74,28 +77,28 @@
 
           <section id="profiles-block" class="block block-profiles">
             <div class="block-head">
-              <h2>Réglage automatique (1 clic)</h2>
+              <h2 data-i18n="profiles.title">Réglage automatique (1 clic)</h2>
               <div class="profile-share">
-                <button type="button" id="btn-copy-cfg" class="btn-diag-copy">Copier code config</button>
-                <button type="button" id="btn-import-cfg" class="btn-diag-copy">Importer un code</button>
+                <button type="button" id="btn-copy-cfg" class="btn-diag-copy" data-i18n="profiles.copyCfg">Copier lien config</button>
+                <button type="button" id="btn-import-cfg" class="btn-diag-copy" data-i18n="profiles.importCfg">Importer un code</button>
               </div>
             </div>
 
             <div class="presets profile-presets" role="group" aria-label="Profils de réglage automatique">
-              <button type="button" class="preset profile-btn" data-profile="shasse">Shasse Légale</button>
-              <button type="button" class="preset profile-btn" data-profile="vanilla-plus">Vanilla+ Solo</button>
-              <button type="button" class="preset profile-btn" data-profile="nuzlocke">Nuzlocke / SoulLink</button>
-              <button type="button" class="preset profile-btn" data-profile="chaos">Chaos Fun</button>
-              <button type="button" class="preset profile-btn" data-profile="ironmon">Kaizo IronMON</button>
+              <button type="button" class="preset profile-btn" data-profile="shasse" data-i18n="profiles.shasse">Shasse Légale</button>
+              <button type="button" class="preset profile-btn" data-profile="vanilla-plus" data-i18n="profiles.vanillaPlus">Vanilla+ Solo</button>
+              <button type="button" class="preset profile-btn" data-profile="nuzlocke" data-i18n="profiles.nuzlocke">Nuzlocke / SoulLink</button>
+              <button type="button" class="preset profile-btn" data-profile="chaos" data-i18n="profiles.chaos">Chaos Fun</button>
+              <button type="button" class="preset profile-btn" data-profile="ironmon" data-i18n="profiles.ironmon">Kaizo IronMON</button>
             </div>
-            <p id="profile-desc" class="preset-desc" aria-live="polite">
+            <p id="profile-desc" class="preset-desc" aria-live="polite" data-i18n="profiles.hint">
               Passe la souris ou clique sur un profil pour régler automatiquement le taux shiny et le randomiseur.
             </p>
           </section>
 
           <section id="shiny-block" class="block">
             <div class="block-head">
-              <h2>Taux de shiny cible</h2>
+              <h2 data-i18n="shiny.title">Taux de shiny cible</h2>
               <span id="shiny-threshold-hint" class="hint-inline">Seuils natifs intacts (DVs G2 · &lt; 8 G3–G5 · &lt; 16 G6–G9)</span>
             </div>
 
@@ -105,11 +108,11 @@
               <button type="button" class="preset shiny-preset is-active" data-denom="100">1/100</button>
               <button type="button" class="preset shiny-preset" data-denom="50">1/50</button>
               <button type="button" class="preset shiny-preset" data-denom="1">1/1</button>
-              <button type="button" class="preset shiny-preset" id="btn-custom-preset" data-denom="custom">Perso</button>
+              <button type="button" class="preset shiny-preset" id="btn-custom-preset" data-denom="custom" data-i18n="shiny.customBtn">Perso</button>
             </div>
 
             <div class="rate-input-wrap">
-              <label for="denom-input" class="field-label">Dénominateur personnalisé</label>
+              <label for="denom-input" class="field-label" data-i18n="shiny.customLabel">Dénominateur personnalisé</label>
               <div class="input-group">
                 <span class="input-prefix">1 /</span>
                 <input id="denom-input" type="number" min="1" max="8192" step="1" value="100" />
@@ -118,27 +121,27 @@
 
             <div class="rate-summary" aria-live="polite">
               <div class="rate-row">
-                <span>Taux réel obtenu</span>
+                <span data-i18n="shiny.actualRate">Taux réel obtenu</span>
                 <strong id="actual-rate">1 / 100,4</strong>
               </div>
               <div class="rate-row">
-                <span>Tirages PID par rencontre</span>
+                <span data-i18n="shiny.rollCount">Tirages PID par rencontre</span>
                 <strong id="roll-count">82</strong>
               </div>
               <div class="rate-row">
-                <span>Probabilité exacte</span>
+                <span data-i18n="shiny.actualPct">Probabilité exacte</span>
                 <strong id="actual-pct">0,996 %</strong>
               </div>
               <div class="rate-row">
-                <span>Médiane (50 %) · 90 % de chances</span>
+                <span data-i18n="shiny.huntStats">Médiane (50 %) · 90 % de chances</span>
                 <strong id="hunt-stats">~70 · ~231 rencontres</strong>
               </div>
             </div>
             <p id="rate-note" class="rate-note hidden" aria-live="polite"></p>
             <div id="source-toggles" class="source-toggles hidden" role="group" aria-label="Sources de rencontre">
-              <label id="src-wild-wrap"><input type="checkbox" id="chk-src-wild" checked /> <span id="src-wild-label">Sauvages</span></label>
-              <label id="src-static-wrap"><input type="checkbox" id="chk-src-static" checked /> <span>Starters &amp; Dons</span></label>
-              <label id="src-egg-wrap"><input type="checkbox" id="chk-src-egg" checked /> <span>Œufs</span></label>
+              <label id="src-wild-wrap"><input type="checkbox" id="chk-src-wild" checked /> <span id="src-wild-label" data-i18n="shiny.srcWild">Sauvages</span></label>
+              <label id="src-static-wrap"><input type="checkbox" id="chk-src-static" checked /> <span data-i18n="shiny.srcStatic">Starters &amp; Dons</span></label>
+              <label id="src-egg-wrap"><input type="checkbox" id="chk-src-egg" checked /> <span data-i18n="shiny.srcEgg">Œufs</span></label>
             </div>
             <label id="unlock-locks-wrap" class="lock-toggle hidden">
               <input type="checkbox" id="chk-unlock-locks" />
@@ -151,7 +154,7 @@
 
           <section id="rando-block" class="block hidden">
             <div class="block-head">
-              <h2>Randomiseur &amp; QoL</h2>
+              <h2 data-i18n="rando.title">Randomiseur &amp; QoL</h2>
               <span id="rando-scope" class="hint-inline">G1–G3 · Seed partageable</span>
             </div>
 

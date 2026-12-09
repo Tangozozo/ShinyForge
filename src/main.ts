@@ -30,6 +30,7 @@ import { computeHuntStats, computeRerollPlan } from './core/math.ts';
 import { buildStreamingNdsBlob } from './core/nds/streaming.ts';
 import { safeStorage } from './core/storage.ts';
 import { buildStoredZip } from './core/zip.ts';
+import { detectInitialLocale, t, type I18nKey, type Locale } from './i18n/catalog.ts';
 import { PLATFORM_CATALOG, type AppState, type PlatformKind } from './platforms/types.ts';
 import { renderAsmTable, renderHexDiff, renderMetaList, renderWarningList } from './ui/inspector.ts';
 import { loadNdsOverlayTableFromSlices } from './core/nds/overlays.ts';
@@ -90,6 +91,7 @@ const $ = <T extends HTMLElement>(id: string): T => {
 
 const dropzone = $<HTMLDivElement>('dropzone');
 const fileInput = $<HTMLInputElement>('file-input');
+const btnLang = $<HTMLButtonElement>('btn-lang');
 const btnTheme = $<HTMLButtonElement>('btn-theme');
 const romMeta = $<HTMLDListElement>('rom-meta');
 const workerProgressWrap = $<HTMLDivElement>('worker-progress-wrap');
@@ -1050,14 +1052,39 @@ async function handleFile(file: File) {
   updateRatePreview();
 }
 
+let currentLocale: Locale = detectInitialLocale(safeStorage.get('shinyforge-lang'));
+
+function applyLocale(locale: Locale) {
+  currentLocale = locale;
+  document.documentElement.lang = locale;
+  btnLang.textContent = t(locale, 'lang.switch');
+  document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
+    const key = el.dataset.i18n as I18nKey | undefined;
+    if (key) el.textContent = t(locale, key);
+  });
+  const isDark = document.documentElement.dataset.theme === 'dark';
+  btnTheme.textContent = t(locale, isDark ? 'theme.toLight' : 'theme.toDark');
+  safeStorage.set('shinyforge-lang', locale);
+}
+
 function applyTheme(dark: boolean) {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  btnTheme.textContent = dark ? 'Fond clair' : 'Fond noir';
+  btnTheme.textContent = t(currentLocale, dark ? 'theme.toLight' : 'theme.toDark');
   btnTheme.setAttribute('aria-pressed', String(dark));
   safeStorage.set('shinyforge-theme', dark ? 'dark' : 'light');
 }
 
-applyTheme(safeStorage.get('shinyforge-theme') === 'dark');
+const savedTheme = safeStorage.get('shinyforge-theme');
+const initialDark =
+  savedTheme !== null
+    ? savedTheme === 'dark'
+    : (window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
+applyTheme(initialDark);
+applyLocale(currentLocale);
+
+btnLang.addEventListener('click', () => {
+  applyLocale(currentLocale === 'fr' ? 'en' : 'fr');
+});
 
 btnTheme.addEventListener('click', () => {
   applyTheme(document.documentElement.dataset.theme !== 'dark');

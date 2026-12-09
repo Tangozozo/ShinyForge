@@ -255,6 +255,10 @@ Suite de tests automatisés : **8 / 8 tests unitaires validés (`npm.cmd test`)*
 - **Écrivain ZIP « stored » maison (`src/core/zip.ts`) :** export 3DS prêt-à-extraire sur carte SD (`luma/titles/<TID>/code.ips` + `load/mods/<TID>/code.ips`), zéro dépendance runtime.
 - **Liens partageables `#cfg=SF4:v1:...`, Patch Validator (`src/core/patch-validator.ts`) & Compatibility Lab (`src/core/compat-db.ts`) :** **56 / 56 tests verts**.
 
+### 9.9 Phase 8 — UX, Accessibilité & i18n FR / EN (`v4.8.0`)
+- **Catalogue FR / EN (`src/i18n/catalog.ts`) :** bascule instantanée `FR ↔ EN` via `data-i18n` (`textContent` pur, zéro `innerHTML`), détection automatique de `navigator.language`, mise à jour de `<html lang>` et test strict de parité des clés (`tests/i18n.test.ts`).
+- **Préférences système :** prise en charge native de `prefers-color-scheme` au premier démarrage et `@media (prefers-reduced-motion: reduce)` dans `src/style.css`. **58 / 58 tests verts**.
+
 
 
 
