@@ -196,13 +196,15 @@ export function assembleGbaRerollStub(
   emit16(0x54, 0x3e01, 'sub r6, #1');
   emit16(0x56, encodeCondBranch(0xd1, 0x56, rerollLoopOff), 'bne reroll_loop', 'relance suivante');
 
-  // 3. Single post-VBlank sync ONCE after the loop (<= 16 ms max), then commit exact post-PID seed
-  // so CreateBoxMon's IV1/IV2 run with >= 203 scanlines (~250k cycles) before next VBlank (Method 1).
+  // 3. Single post-VBlank sync ONCE after the loop (<= 16 ms max), then commit exact post-PID seed.
+  // Wide post-VBlank window [162..217] (56 scanlines) guarantees wait_vcount never misses even when
+  // FireRed's VBlankIntr (audio/DMA) runs past scanline 185, while keeping >= 171 scanlines (~210k cycles)
+  // before the next VBlank at 160 so CreateBoxMon's IV1/IV2 are always Method 1.
   emit16(syncVblankOff, 0x2204, 'mov r2, #4', 'sync_vblank:');
   emit16(0x5a, 0x0612, 'lsl r2, r2, #24', 'r2 = 0x04000000 (GBA I/O)');
   emit16(waitVcountOff, 0x88d1, 'ldrh r1, [r2, #6]', 'wait_vcount: r1 = REG_VCOUNT');
-  emit16(0x5e, 0x39aa, 'sub r1, #170', 'fenêtre post-VBlank [170..185]');
-  emit16(0x60, 0x2910, 'cmp r1, #16', '>= 203 scanlines avant VBlank (160)');
+  emit16(0x5e, 0x39a2, 'sub r1, #162', 'fenêtre post-VBlank [162..217]');
+  emit16(0x60, 0x2938, 'cmp r1, #56', '>= 171 scanlines avant VBlank (160)');
   emit16(0x62, encodeCondBranch(0xd2, 0x62, waitVcountOff), 'bcs wait_vcount', 'attend 1 frame max (<= 16 ms)');
   emit16(0x64, encodeLdrPc(1, 0x64, poolRngState), `ldr r1, =0x${(rngStateAddr >>> 0).toString(16)}`, '&gRngValue');
   emit16(0x66, 0x6008, 'str r0, [r1, #0]', 'écrit seed exacte après PID_hi');

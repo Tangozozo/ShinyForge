@@ -13,7 +13,7 @@
 
 ## Matrice par génération & jeu
 
-> **Note de transparence (validation `2026-12-09`) :** 11 dumps personnels non modifiés (G2 à G7) ont été vérifiés en lecture seule via `npm run validate:all` (`11/11 ✓`). Le stub GBA **v6** (sans `r9`, LCG inline en registres CPU + synchro post-VBlank unique `REG_VCOUNT ∈ [170..185]` pour éliminer `Method_2`/`Method_4` sans freeze) est prouvé en VM Thumb-1 (`1 000` seeds bit-exactes + IVs `Method_1` + `80k` Monte-Carlo) et **validé en émulateur mGBA + PKHeX sur Pokémon Émeraude (FR)** : 6/6 shinies en `1/1` (Starter Poussifeu `Method_1` + Chenipotte, Zigzaton, Medhyena, Goélise, Nénupiot) 100 % légaux sans aucun freeze.
+> **Note de transparence (validation `2026-12-09`) :** 11 dumps personnels non modifiés (G2 à G7) ont été vérifiés en lecture seule via `npm run validate:all` (`11/11 ✓`). Le stub GBA **v6** (sans `r9`, LCG inline en registres CPU + synchro post-VBlank unique `REG_VCOUNT ∈ [162..217]` pour éliminer `Method_2`/`Method_4` sans freeze ni softlock) est prouvé en VM Thumb-1 (`1 000` seeds bit-exactes + IVs `Method_1` + `80k` Monte-Carlo) et **validé en émulateur mGBA + PKHeX sur Pokémon Émeraude (FR)** : 6/6 shinies en `1/1` (Starter Poussifeu `Method_1` + Chenipotte, Zigzaton, Medhyena, Goélise, Nénupiot) 100 % légaux sans aucun freeze.
 
 | Gén. | Jeu / Cible | Code / Title ID | Niveau actuel | SHA-1 (dump vérifié) · Date | Preuves automatisées (CI + batch local) | Matériel réel | Limites connues |
 | :--- | :--- | :---: | :--- | :--- | :--- | :---: | :--- |
