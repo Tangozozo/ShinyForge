@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/100%25_Client--Side-Zero_Backend-16181D?style=flat-square" alt="100% Client-Side" />
   <img src="https://img.shields.io/badge/Generations-Gen_1_→_Gen_9-E09132?style=flat-square" alt="Gen 1 to Gen 9" />
   <a href="https://github.com/Tangozozo/ShinyForge/actions/workflows/ci-deploy.yml"><img src="https://github.com/Tangozozo/ShinyForge/actions/workflows/ci-deploy.yml/badge.svg" alt="CI & Deploy" /></a>
-  <img src="https://img.shields.io/badge/Tests-58%2F58_Passing-2EA043?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-59%2F59_Passing-2EA043?style=flat-square" alt="Tests Passing" />
   <a href="https://tangozozo.github.io/ShinyForge/"><img src="https://img.shields.io/badge/Live_Demo-GitHub_Pages-16181D?style=flat-square" alt="Live Demo" /></a>
 </p>
 

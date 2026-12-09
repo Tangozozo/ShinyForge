@@ -15,13 +15,24 @@ export function normalizeHunks(
   hunks: readonly PatchHunk[],
   maxSize = Number.POSITIVE_INFINITY
 ): PatchHunk[] {
+  for (const h of hunks) {
+    if (!Number.isSafeInteger(h.offset) || h.offset < 0) {
+      throw new Error(`Offset de hunk invalide (entier sûr >= 0 requis) : ${h.offset}.`);
+    }
+    if (h.before.length > h.after.length) {
+      throw new Error(
+        `Longueur before (${h.before.length}) supérieure à after (${h.after.length}) à 0x${h.offset.toString(16)}.`
+      );
+    }
+  }
+
   const sorted = hunks
     .filter((h) => h.after.length > 0)
     .sort((a, b) => a.offset - b.offset);
 
   const out: PatchHunk[] = [];
   for (const h of sorted) {
-    if (h.offset < 0 || h.offset + h.after.length > maxSize) {
+    if (h.offset + h.after.length > maxSize) {
       throw new Error(
         `Hunk hors limites à 0x${h.offset.toString(16)} (${h.after.length} o).`
       );

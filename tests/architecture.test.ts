@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { normalizeHunks } from '../src/core/hunks.ts';
 import { buildStreamingNdsBlob, planStreamingSlices } from '../src/core/nds/streaming.ts';
 import { appError, err, isInfraError, ok } from '../src/core/result.ts';
 import { PLATFORM_CATALOG, type PlatformKind } from '../src/platforms/types.ts';
@@ -68,4 +69,17 @@ test('Phase 4 Result & PlatformCatalog: separates domain vs infra errors and cov
   assert.equal(PLATFORM_CATALOG.nx.supportTier, 'experimental');
   assert.equal(PLATFORM_CATALOG.ctr.baseDenominator, 4096);
   assert.equal(PLATFORM_CATALOG.gba.baseDenominator, 8192);
+});
+
+test('v5.0.1 normalizeHunks invariants: rejects non-integer/NaN/negative offsets and before > after', () => {
+  for (const badOffset of [Number.NaN, Number.POSITIVE_INFINITY, 1.5, -1]) {
+    assert.throws(
+      () => normalizeHunks([{ offset: badOffset, label: 'bad', before: new Uint8Array([0]), after: new Uint8Array([1]) }]),
+      /Offset de hunk invalide/
+    );
+  }
+  assert.throws(
+    () => normalizeHunks([{ offset: 0x10, label: 'len', before: new Uint8Array([0, 0, 0]), after: new Uint8Array([1]) }]),
+    /Longueur before/
+  );
 });

@@ -2,6 +2,13 @@
 
 Toutes les évolutions notables de **ShinyForge** sont documentées dans ce fichier, selon le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnement sémantique ([SemVer](https://semver.org/)).
 
+## [5.0.1] — 2026-12-09
+### Correctifs Post-Audit v2.0
+- **Cohérence `docs/validation.md` :** clarification explicite de la ligne Émeraude FR (distinction stub v1–v3 validé émulateur vs stub v5 sans `r9` testé VM en attente de re-test mGBA) + colonnes SHA-1 / émulateur / date.
+- **Invariants `normalizeHunks` (`src/core/hunks.ts`) :** rejet explicite des offsets non entiers / non finis / négatifs et de `before.length > after.length` (+ test unitaire dédié, **59 / 59 tests verts**).
+- **CI Node 24 & Dependabot groupé :** mise à jour des Actions épinglées par SHA vers `checkout@v7`, `setup-node@v6`, `upload-pages-artifact@v5`, `deploy-pages@v5` et `codeql-action@v4` (`init` + `analyze` synchronisés) + ajout de `groups:` dans `.github/dependabot.yml`.
+- **Script batch `npm run validate:all` (`scripts/validate-all.ts`) :** valide un dossier complet de ROMs locales en lecture seule (SHA-1 + VM Thumb-1 + `verifyIpsRoundTrip`) et génère le tableau Markdown pour `docs/validation.md`.
+
 ## [5.0.0] — 2026-12-09
 ### Documentation Bilingue, Matrice de Preuves & PWA Hors-Ligne (Phase 9 — Sortie v5.0)
 - Création de `docs/validation.md` : matrice de validation transparente par jeu/génération (niveaux de preuve, protocole, sauvegarde `.sav`, retour arrière et contribution locale via `npm run validate:rom`).

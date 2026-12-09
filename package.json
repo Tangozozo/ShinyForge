@@ -1,6 +1,6 @@
 {
   "name": "shinyforge",
-  "version": "5.0.0",
+  "version": "5.0.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "test": "node --test tests/*.test.ts",
     "test:coverage": "node --test --experimental-test-coverage tests/*.test.ts",
-    "validate:rom": "node scripts/validate-rom.ts"
+    "validate:rom": "node scripts/validate-rom.ts",
+    "validate:all": "node scripts/validate-all.ts"
   },
   "devDependencies": {
     "typescript": "^5.8.2",
