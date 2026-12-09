@@ -250,6 +250,11 @@ Suite de tests automatisés : **8 / 8 tests unitaires validés (`npm.cmd test`)*
 - **PRNG & Settings String v4 (`SF4:v1:...`) :** *rejection sampling* sans biais modulo dans `SeededRng.nextInt`, versionnement explicite `RANDO_ALGO_VERSION = 'v1'` rétrocompatible avec les anciens codes `SF3:`, et snapshot SHA-256 de déterminisme (`tests/randomizer-v4.test.ts`).
 - **Validateur de graphe d'évolution (`src/core/randomizer/validator.ts`) :** DFS anti-auto-évolution et anti-cycles branché dans les randomiseurs G3 GBA et G4–G5 NDS (`evo.narc`), plus support des tables sauvages d'eau G2 GBC (9 o). **53 / 53 tests verts**.
 
+### 9.8 Phase 7 — Fonctionnalités Phare Produit (`v4.7.0`)
+- **Simulateur de chasse (`computeHuntStats`) :** calcul géométrique exact de la médiane (`p50`) et du 90e percentile (`p90`) affiché en temps réel dans le résumé du taux.
+- **Écrivain ZIP « stored » maison (`src/core/zip.ts`) :** export 3DS prêt-à-extraire sur carte SD (`luma/titles/<TID>/code.ips` + `load/mods/<TID>/code.ips`), zéro dépendance runtime.
+- **Liens partageables `#cfg=SF4:v1:...`, Patch Validator (`src/core/patch-validator.ts`) & Compatibility Lab (`src/core/compat-db.ts`) :** **56 / 56 tests verts**.
+
 
 
 

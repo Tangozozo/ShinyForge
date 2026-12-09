@@ -26,9 +26,10 @@ import {
 import { analyzeGbaRom, patchGbaRom, type GbaAnalysis } from './core/gba/patcher.ts';
 import { analyzeGbcRom, patchGbcRom, type GbcAnalysis } from './core/gbc/patcher.ts';
 import { encodeIpsPatch, type PatchHunk } from './core/ips.ts';
-import { computeRerollPlan } from './core/math.ts';
+import { computeHuntStats, computeRerollPlan } from './core/math.ts';
 import { buildStreamingNdsBlob } from './core/nds/streaming.ts';
 import { safeStorage } from './core/storage.ts';
+import { buildStoredZip } from './core/zip.ts';
 import { PLATFORM_CATALOG, type AppState, type PlatformKind } from './platforms/types.ts';
 import { renderAsmTable, renderHexDiff, renderMetaList, renderWarningList } from './ui/inspector.ts';
 import { loadNdsOverlayTableFromSlices } from './core/nds/overlays.ts';
@@ -102,6 +103,7 @@ const btnCopyDiag = $<HTMLButtonElement>('btn-copy-diag');
 const actualRateEl = $<HTMLElement>('actual-rate');
 const rollCountEl = $<HTMLElement>('roll-count');
 const actualPctEl = $<HTMLElement>('actual-pct');
+const huntStatsEl = $<HTMLElement>('hunt-stats');
 const denomInput = $<HTMLInputElement>('denom-input');
 const rateNote = $<HTMLParagraphElement>('rate-note');
 const shinyThresholdHint = $<HTMLSpanElement>('shiny-threshold-hint');
@@ -375,6 +377,8 @@ function updateRatePreview() {
       clamped === 1 ? 'DVs shiny directs' : `Seuil ${rate.threshold16}/65536`;
     actualPctEl.textContent =
       clamped === 1 ? '100 %' : `${rate.percent.toFixed(3).replace('.', ',')} %`;
+    const hs = computeHuntStats(clamped === 1 ? 1 : rate.actualProbability);
+    huntStatsEl.textContent = clamped === 1 ? '1 rencontre' : `~${hs.p50} · ~${hs.p90} rencontres`;
   } else {
     const plan = computeRerollPlan(clamped, maxDenom);
     // For 3DS ARM11, reflect the exact rotated imm12 roll count written into code.ips
@@ -385,6 +389,8 @@ function updateRatePreview() {
     rollCountEl.textContent = clamped === 1 ? '∞ (garanti)' : `${rolls}`;
     actualPctEl.textContent =
       clamped === 1 ? '100 %' : `${(prob * 100).toFixed(3).replace('.', ',')} %`;
+    const hs = computeHuntStats(prob);
+    huntStatsEl.textContent = clamped === 1 ? '1 rencontre' : `~${hs.p50} · ~${hs.p90} rencontres`;
   }
 
   safeStorage.set('shinyforge-denom', String(clamped));
@@ -721,9 +727,9 @@ function applyReadyPatchUi(patch: ActivePatch | null) {
       const tid = ctrAnalysis?.info.titleId ? ctrAnalysis.info.titleId.toUpperCase() : 'TITLE_ID';
       btnExportRom.textContent = 'Télécharger code.ips (Azahar / Citra / Luma3DS)';
       btnExportRom.disabled = false;
-      btnExportIps.textContent = 'Exporter uniquement le patch (.ips)';
-      btnExportIps.disabled = true;
-      installGuideBody.textContent = `Azahar / Citra : clic droit sur le jeu → Ouvrir le dossier des mods → placer code.ips dans load/mods/${tid}/code.ips. Sur 3DS (Luma3DS) : copier dans /luma/titles/${tid}/code.ips avec "Enable game patching" activé.`;
+      btnExportIps.textContent = 'Télécharger ZIP prêt-à-extraire (SD Luma / Azahar)';
+      btnExportIps.disabled = !patch.ipsPatch;
+      installGuideBody.textContent = `Azahar / Citra : clic droit sur le jeu → Ouvrir le dossier des mods → placer code.ips dans load/mods/${tid}/code.ips. Sur 3DS (Luma3DS) : copier dans /luma/titles/${tid}/code.ips avec "Enable game patching" activé (ou décompresser le ZIP à la racine de la carte SD).`;
     } else if (patch.kind === 'nds') {
       btnExportRom.textContent = 'Télécharger la ROM patchée (.nds)';
       btnExportRom.disabled = false;
@@ -1132,9 +1138,10 @@ document.querySelectorAll<HTMLButtonElement>('.profile-btn').forEach((btn) => {
 btnCopyCfg.addEventListener('click', async () => {
   const denom = Math.max(1, Math.min(8192, Math.round(Number(denomInput.value) || 100)));
   const code = encodeSettingsString(denom, readRandomizerConfig());
+  const shareUrl = `${window.location.origin}${window.location.pathname}#cfg=${encodeURIComponent(code)}`;
   try {
-    await navigator.clipboard.writeText(code);
-    btnCopyCfg.textContent = 'Code copié ✓';
+    await navigator.clipboard.writeText(shareUrl);
+    btnCopyCfg.textContent = 'Lien config copié ✓';
     setTimeout(() => {
       btnCopyCfg.textContent = 'Copier code config';
     }, 2000);
@@ -1143,26 +1150,34 @@ btnCopyCfg.addEventListener('click', async () => {
   }
 });
 
+function applyImportedSettings(raw: string): { denom: number; seed: string } {
+  const trimmed = raw.trim();
+  const hashIdx = trimmed.indexOf('#cfg=');
+  const code = hashIdx >= 0 ? decodeURIComponent(trimmed.slice(hashIdx + 5)) : trimmed;
+  const { denom, config } = decodeSettingsString(code);
+  denomInput.value = String(denom);
+  randoSeedInput.value = config.seed;
+  chkRandoTradeEvo.checked = config.removeTradeEvos;
+  numRandoCatch.value = String(config.minCatchRate);
+  selRandoStarters.value = config.starters;
+  selRandoWilds.value = config.wilds;
+  chkRandoNoLeg.checked = config.noLegendariesInWilds;
+  selRandoTrainers.value = config.trainers;
+  numRandoBoost.value = String(config.trainerLevelBoostPct);
+  chkRandoAbilities.checked = config.randomizeAbilities;
+  chkRandoStats.checked = config.shuffleBaseStats;
+  chkRandoTypes.checked = config.randomizeTypes;
+  chkRandoEvos.checked = config.randomizeEvolutions;
+  updateRatePreview();
+  return { denom, seed: config.seed };
+}
+
 btnImportCfg.addEventListener('click', () => {
-  const input = window.prompt('Colle un code de config ShinyForge (ex. SF4:v1:100:nuzlocke:SHINY-2026) :');
+  const input = window.prompt('Colle un code ou lien ShinyForge (ex. SF4:v1:100:nuzlocke:SHINY-2026) :');
   if (!input) return;
   try {
-    const { denom, config } = decodeSettingsString(input);
-    denomInput.value = String(denom);
-    randoSeedInput.value = config.seed;
-    chkRandoTradeEvo.checked = config.removeTradeEvos;
-    numRandoCatch.value = String(config.minCatchRate);
-    selRandoStarters.value = config.starters;
-    selRandoWilds.value = config.wilds;
-    chkRandoNoLeg.checked = config.noLegendariesInWilds;
-    selRandoTrainers.value = config.trainers;
-    numRandoBoost.value = String(config.trainerLevelBoostPct);
-    chkRandoAbilities.checked = config.randomizeAbilities;
-    chkRandoStats.checked = config.shuffleBaseStats;
-    chkRandoTypes.checked = config.randomizeTypes;
-    chkRandoEvos.checked = config.randomizeEvolutions;
-    updateRatePreview();
-    profileDesc.textContent = `Config importée ✓ (seed ${config.seed}, taux 1/${denom}).`;
+    const { denom, seed } = applyImportedSettings(input);
+    profileDesc.textContent = `Config importée ✓ (seed ${seed}, taux 1/${denom}).`;
   } catch (err) {
     profileDesc.textContent = err instanceof Error ? err.message : String(err);
   }
@@ -1300,6 +1315,24 @@ btnExportRom.addEventListener('click', () => {
 
 btnExportIps.addEventListener('click', () => {
   if (!currentPatch) return;
+  if (currentPatch.kind === 'ctr' && currentPatch.ipsPatch) {
+    const tid = ctrAnalysis?.info.titleId ? ctrAnalysis.info.titleId.toUpperCase() : 'TITLE_ID';
+    const readme = new TextEncoder().encode(
+      `ShinyForge — Patch 3DS (1/${Math.round(currentPatch.targetDenominator)})\n` +
+        `Luma3DS (carte SD) : extraire luma/titles/${tid}/code.ips à la racine de la SD et activer "Enable game patching".\n` +
+        `Azahar / Citra : copier code.ips dans le dossier mods du jeu (load/mods/${tid}/code.ips).\n`
+    );
+    const zip = buildStoredZip([
+      { path: `luma/titles/${tid}/code.ips`, data: currentPatch.ipsPatch },
+      { path: `load/mods/${tid}/code.ips`, data: currentPatch.ipsPatch },
+      { path: 'README_SHINYFORGE.txt', data: readme },
+    ]);
+    triggerDownloadBlob(
+      new Blob([zip.buffer as ArrayBuffer], { type: 'application/zip' }),
+      `ShinyForge_3DS_${tid}_1-${Math.round(currentPatch.targetDenominator)}.zip`
+    );
+    return;
+  }
   if (currentPatch.kind === 'nx' && currentPatch.pchtxt && nxAnalysis) {
     triggerDownloadBlob(
       new Blob([currentPatch.pchtxt], { type: 'text/plain;charset=utf-8' }),
@@ -1328,4 +1361,13 @@ if (Number.isFinite(savedDenom) && savedDenom >= 1 && savedDenom <= 8192) {
   denomInput.value = String(Math.round(savedDenom));
 }
 
-updateRatePreview();
+if (window.location.hash.startsWith('#cfg=')) {
+  try {
+    const { denom, seed } = applyImportedSettings(window.location.hash);
+    profileDesc.textContent = `Lien partagé chargé ✓ (seed ${seed}, taux 1/${denom}).`;
+  } catch {
+    updateRatePreview();
+  }
+} else {
+  updateRatePreview();
+}

@@ -2,6 +2,13 @@
 
 Toutes les évolutions notables de **ShinyForge** sont documentées dans ce fichier, selon le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnement sémantique ([SemVer](https://semver.org/)).
 
+## [4.7.0] — 2026-12-09
+### Fonctionnalités Phare Produit (Phase 7)
+- **Simulateur de chasse statistique (`computeHuntStats`)** : affichage en direct de la médiane (`p50`) et du 90e percentile (`p90`) de rencontres dans l'UI.
+- **Export ZIP SD prêt-à-extraire (`src/core/zip.ts`, 0 dépendance)** : archive PKZIP « stored » avec CRC-32 pour 3DS (`luma/titles/<TID>/code.ips` + `load/mods/<TID>/code.ips` + `README_SHINYFORGE.txt`).
+- **Liens de configuration partageables (`#cfg=SF4:v1:...`)** : copie en 1 clic d'un lien complet 100 % client-side et chargement automatique à l'ouverture de l'URL.
+- **Patch Validator (`src/core/patch-validator.ts`)** & **Compatibility Lab (`src/core/compat-db.ts`)** + tests unitaires (`tests/features-v4.test.ts`, **56 / 56 tests verts**).
+
 ## [4.6.0] — 2026-12-09
 ### Randomiseur v4 Fiable & Versionné (Phase 6)
 - Versionnement strict du PRNG (`RANDO_ALGO_VERSION = 'v1'`) et du Settings String (`SF4:v1:<taux>:<preset|flags>:<seed>`), rétrocompatible `SF3:`, avec *rejection sampling* sans biais modulo dans `SeededRng.nextInt`.

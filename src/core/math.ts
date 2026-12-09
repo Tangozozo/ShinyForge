@@ -58,3 +58,23 @@ export function computeRerollPlan(
     percent: actualProbability * 100,
   };
 }
+
+export interface HuntStats {
+  mean: number; // Expected encounters E[N] = 1 / p
+  p50: number;  // Median encounters for 50 % cumulative probability
+  p90: number;  // 90th percentile encounters for 90 % cumulative probability
+}
+
+// Compute geometric distribution milestones for a given per-encounter shiny probability p in (0, 1]
+export function computeHuntStats(probability: number): HuntStats {
+  if (!Number.isFinite(probability) || probability <= 0 || probability > 1) {
+    throw new Error(`Probabilité de chasse invalide : ${probability}`);
+  }
+  if (probability >= 1) return { mean: 1, p50: 1, p90: 1 };
+  const logMiss = Math.log(1 - probability);
+  return {
+    mean: Math.max(1, Math.round(1 / probability)),
+    p50: Math.max(1, Math.ceil(Math.log(0.5) / logMiss)),
+    p90: Math.max(1, Math.ceil(Math.log(0.1) / logMiss)),
+  };
+}
