@@ -588,8 +588,11 @@ function updateRatePreview() {
       romWarnings.classList.add('hidden');
     } else if (loadedBytes && loadedNdsHeader && loadedKind === 'nds' && ndsAnalysis?.readyToPatch) {
       const wantNdsRando = Boolean(ndsRandoIndex && loadedFile && isRandomizerActive(randoCfg));
-      const needAsync =
-        (ndsAnalysis.arm9Compressed && ndsAnalysis.mode !== 'inplace-counters') || wantNdsRando;
+      const boundlessNeedsBlz =
+        clamped === 1 || Boolean(ndsAnalysis.boundlessDetection?.data.subSites.some((s) => s.isNopped));
+      const needBlzArm9 =
+        ndsAnalysis.arm9Compressed && (ndsAnalysis.mode !== 'inplace-counters' || boundlessNeedsBlz);
+      const needAsync = needBlzArm9 || wantNdsRando;
       if (needAsync) {
         btnExportRom.disabled = true;
         btnExportRom.textContent = wantNdsRando
@@ -604,8 +607,7 @@ function updateRatePreview() {
         activePatchAbort = new AbortController();
         const patchSignal = activePatchAbort.signal;
         setWorkerProgress(10, wantNdsRando ? 'Patch ARM9 + NARCs en cours…' : 'Recompression BLZ en cours…');
-        const arm9Promise =
-          anSnap.arm9Compressed && anSnap.mode !== 'inplace-counters'
+        const arm9Promise = needBlzArm9
             ? runInWorker(
                 {
                   op: 'patch-nds',

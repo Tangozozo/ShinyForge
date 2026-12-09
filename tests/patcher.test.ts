@@ -682,10 +682,13 @@ test('Phase 7: GBA pokeemerald-decomp GCC plugin detects wildcard OTID pattern a
 });
 
 test('Phase 7: NDS plugins migrate Boundless B2 & restore Drayano modified isShiny (< 128 -> < 8)', () => {
-  // 1. Boundless Black 2 via plugin registry
+  // 1. Boundless Black 2 via plugin registry (1/512 no-op, 1/100, 1/32, 1/1 guaranteed NOP + repatch)
   const b2Arm9 = new Uint8Array(0x4000);
   b2Arm9.set([0x02, 0x2b, 0x14, 0xd1, 0x0f, 0x26, 0x21, 0x00, 0x28, 0x00], 0x1000);
+  b2Arm9.set([0x01, 0x3e, 0x04, 0x00, 0x00, 0x2e], 0x1022); // sub r6, #1; mov r4, r0; cmp r6, #0
   b2Arm9.set([0x2b, 0x0c, 0x6b, 0x40, 0x05, 0x93, 0x0d, 0x36], 0x1100);
+  b2Arm9.set([0x01, 0x3e, 0x04, 0x00, 0x00, 0x2e], 0x1130); // sub r6, #1; mov r4, r0; cmp r6, #0
+  b2Arm9.set([0x01, 0x3d, 0x04, 0x00, 0x00, 0x2d], 0x11ea); // sub r5, #1; mov r4, r0; cmp r5, #0
   b2Arm9.set([0x0f, 0x25, 0xf6, 0xe7], 0x1200);
   const b2Hdr = new Uint8Array(0x200);
   const b2v = new DataView(b2Hdr.buffer);
@@ -699,10 +702,29 @@ test('Phase 7: NDS plugins migrate Boundless B2 & restore Drayano modified isShi
   assert.equal(b2Analysis.readyToPatch, true);
   assert.equal(b2Analysis.mode, 'inplace-counters');
   assert.equal(b2Analysis.pluginMatch?.pluginId, 'nds-boundless-bw2');
+  assert.equal(b2Analysis.boundlessDetection?.data.subSites.length, 3);
+  // 1/512 native rate (0 byte diffs) must not fail round-trip check
+  assert.equal(patchNdsArm9(b2Hdr, b2Arm9, b2Analysis, 512).hunks.length, 3);
   const b2Patch = patchNdsArm9(b2Hdr, b2Arm9, b2Analysis, 100);
   assert.equal(b2Patch.hunks.length, 3);
   assert.equal(b2Patch.hunks[0].after[0], 81); // mov r6, #81
   assert.equal(b2Patch.hunks[1].after[0], 79); // add r6, #(81 - 2)
+  // 1/32 clamps cleanly to 255
+  assert.equal(patchNdsArm9(b2Hdr, b2Arm9, b2Analysis, 32).hunks[0].after[0], 255);
+  // 1/1 guaranteed NOPs all 3 `sub r6/r5, #1` instructions and supports repatch back to 1/100
+  const b2Guaranteed = patchNdsArm9(b2Hdr, b2Arm9, b2Analysis, 1);
+  assert.equal(b2Guaranteed.hunks.length, 1);
+  const gView = new DataView(b2Guaranteed.hunks[0].after.buffer, b2Guaranteed.hunks[0].after.byteOffset);
+  assert.equal(gView.getUint16(0x1022, true), 0x46c0);
+  assert.equal(gView.getUint16(0x1130, true), 0x46c0);
+  assert.equal(gView.getUint16(0x11ea, true), 0x46c0);
+  const b2After1 = analyzeNdsArm9(parseNdsHeader(b2Hdr, 128 * 1024 * 1024), b2Guaranteed.hunks[0].after);
+  assert.ok(b2After1.pluginMatch?.summary.includes('1/1 garanti actif'));
+  const b2Restored = patchNdsArm9(b2Hdr, b2Guaranteed.hunks[0].after, b2After1, 100);
+  const rView = new DataView(b2Restored.hunks[0].after.buffer, b2Restored.hunks[0].after.byteOffset);
+  assert.equal(rView.getUint16(0x1022, true), 0x3e01);
+  assert.equal(rView.getUint16(0x11ea, true), 0x3d01);
+  assert.equal(b2Restored.hunks[0].after[0x1004], 81);
 
   // 2. Drayano Renegade Platinum with modified isShiny (`cmp r0, #0x80` = 1/512 non-legal)
   const drArm9 = new Uint8Array(0x8000);

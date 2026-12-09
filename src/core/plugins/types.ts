@@ -34,6 +34,7 @@ export interface GbaRomPlugin<T = unknown> {
 
 export interface NdsPluginContext {
   header: NdsHeader;
+  headerBytes?: Uint8Array;
   arm9Raw: Uint8Array;
   arm9Dec: Uint8Array;
   arm9Compressed: boolean;

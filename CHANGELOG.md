@@ -2,6 +2,15 @@
 
 Toutes les évolutions notables de **ShinyForge** sont documentées dans ce fichier, selon le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnement sémantique ([SemVer](https://semver.org/)).
 
+## [5.1.2] — 2026-12-09
+### Support complet Pokémon Boundless Black 2 (`IMWE`) & Validation Blanc 2 FR
+- **Boundless Black 2 (`src/core/plugins/nds-boundless-bw2.ts`) :**
+  - Ajout du mode **`1/1` garanti** par désactivation (`nop`) des 3 décrémentations Swan/CTRMap (`sub r6/r5, #1`) + recompression BLZ *in-place* vérifiée + mise à jour CRC-16 Modbus (`isShiny < 8` et shiny-locks préservés) + repatch bidirectionnel (`1/1` ↔ taux finis).
+  - Correction du crash BLZ round-trip sur le taux **`1/512`** (taux natif de Boundless Black 2 v1.0.9 = 15 relances) et support propre de **`1/32`** (`255` relances).
+  - Routage automatique vers le Web Worker BLZ dans `src/main.ts` pour les modes BLZ de Boundless Black 2.
+  - Vérifié en lecture seule sur `Boundless Black 2 v1.0.9 FR (RC4)` (`512 Mo`) : tous les taux (`1/8192`, `1/512`, `1/100`, `1/50`, `1/32`, `1/1`, repatch `1/1 → 1/100`) + Randomizer 4/4 presets.
+- **Validation émulateur + PKHeX (G5) :** promotion de **Pokémon Blanc 2 FR (`IRDF`, 512 Mo)** en `validated-emulator` (`3/3` shinies légaux sans lag).
+
 ## [5.1.1] — 2026-12-09
 ### Correctifs terrain Randomizer G2/G3 (stress-test 28/28 sur 7 vraies ROMs) & Rouge Feu FR
 - **Randomizer G2 GBC (`src/core/randomizer/gb.ts`) :** correction d'un crash critique (`Chevauchement de hunks`) et élimination des faux positifs sur **Pokémon Cristal (FR)** : terminateur `0xFF` obligatoire, unicité des paires `(group, map)` avec `map` étendu jusqu'à `100` (donjons Johto), isolation des tables eau sur la même banque 16 Ko que l'herbe (`91` zones d'herbe + `62` zones d'eau exactes en banque 10, `0` faux positif, IPS + checksum `0x014E` vérifiés sur les 4 presets).

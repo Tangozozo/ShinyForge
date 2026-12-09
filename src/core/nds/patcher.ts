@@ -661,7 +661,7 @@ export function patchNdsArm9(
   if (analysis.mode === 'inplace-counters' && analysis.boundlessDetection && ndsBoundlessBw2Plugin.patch) {
     const arm9Dec = analysis.arm9Compressed ? blzDecompress(arm9Raw).data : arm9Raw;
     return ndsBoundlessBw2Plugin.patch(
-      { header: analysis.header, arm9Raw, arm9Dec, arm9Compressed: analysis.arm9Compressed },
+      { header: analysis.header, headerBytes, arm9Raw, arm9Dec, arm9Compressed: analysis.arm9Compressed },
       analysis.boundlessDetection,
       targetDenominator
     );
