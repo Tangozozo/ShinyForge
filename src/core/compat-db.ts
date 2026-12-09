@@ -11,7 +11,8 @@ export interface CompatEntry {
 
 const COMPAT_BY_CODE: Record<string, CompatEntry> = {
   // G3 GBA
-  BPEF: { id: 'BPEF', label: 'Pokémon Émeraude (FR)', tier: 'validated-emulator', note: 'Validé émulateur + VM Thumb' },
+  BPEF: { id: 'BPEF', label: 'Pokémon Émeraude (FR)', tier: 'validated-emulator', note: 'Validé émulateur + VM Thumb (stub v5)' },
+  BPRF: { id: 'BPRF', label: 'Pokémon Rouge Feu (FR)', tier: 'verified-readonly', note: 'Vérifié binaire + VM Thumb + IPS' },
   BPEE: { id: 'BPEE', label: 'Pokémon Emerald (US)', tier: 'tested-vm', note: 'Signature identique + VM Thumb' },
   // G4–G5 NDS
   CPUF: { id: 'CPUF', label: 'Pokémon Platine (FR)', tier: 'validated-emulator', note: 'Validé émulateur + VM Thumb' },
@@ -22,6 +23,7 @@ const COMPAT_BY_CODE: Record<string, CompatEntry> = {
   '0004000000055d00': { id: '0004000000055d00', label: 'Pokémon X', tier: 'validated-emulator', note: 'Validé émulateur (code.ips)' },
   '000400000011c400': { id: '000400000011c400', label: 'Pokémon Rubis Oméga', tier: 'validated-emulator', note: 'Validé émulateur (code.ips)' },
   '0004000000164800': { id: '0004000000164800', label: 'Pokémon Soleil', tier: 'validated-emulator', note: 'Validé émulateur (code.ips)' },
+  '00040000001b5100': { id: '00040000001b5100', label: 'Pokémon Ultra-Lune', tier: 'verified-readonly', note: 'Vérifié binaire ARM11 (code.ips)' },
 };
 
 export function lookupCompatEntry(codeOrTitleId: string | null | undefined): CompatEntry | null {

@@ -2,9 +2,15 @@
 // Usage: node scripts/validate-all.ts <dossier-roms> [denom=100]
 
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, createReadStream, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
-import { analyze3dsCode, autoDecompress3dsCode, patch3dsCode, type CtrContainerInfo } from '../src/core/ctr/patcher.ts';
+import {
+  analyze3dsCode,
+  autoDecompress3dsCode,
+  parse3dsHeaderFromSlices,
+  patch3dsCode,
+  type CtrContainerInfo,
+} from '../src/core/ctr/patcher.ts';
 import { analyzeGbaRom, patchGbaRom } from '../src/core/gba/patcher.ts';
 import { analyzeGbcRom, patchGbcRom } from '../src/core/gbc/patcher.ts';
 import { isLegalShinyPid, lcrngNext } from '../src/core/legality.ts';
@@ -22,8 +28,30 @@ if (!dirPath || !Number.isInteger(denom) || denom < 1 || denom > 8192) {
   process.exit(1);
 }
 
-const VALID_EXTS = new Set(['.gba', '.gbc', '.gb', '.nds', '.bin']);
+const VALID_EXTS = new Set(['.gba', '.gbc', '.gb', '.nds', '.3ds', '.bin']);
 const files: string[] = [];
+
+function sha1Stream(filePath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash('sha1');
+    const stream = createReadStream(filePath, { highWaterMark: 4 * 1024 * 1024 });
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex').toUpperCase()));
+    stream.on('error', reject);
+  });
+}
+
+function readFileRange(fd: number, start: number, end: number): Uint8Array {
+  const len = end - start;
+  const buf = new Uint8Array(len);
+  let pos = 0;
+  while (pos < len) {
+    const n = readSync(fd, buf, pos, len - pos, start + pos);
+    if (n <= 0) break;
+    pos += n;
+  }
+  return buf.subarray(0, pos);
+}
 
 function walk(dir: string) {
   for (const name of readdirSync(dir)) {
@@ -49,13 +77,48 @@ console.log('| :--- | :--- | :---: | :--- | :---: | :--- |');
 
 for (const file of files) {
   try {
-    const raw = new Uint8Array(readFileSync(file));
-    const sha1 = createHash('sha1').update(raw).digest('hex').toUpperCase();
     const ext = extname(file).toLowerCase();
     let game = basename(file);
     let platform = 'Inconnu';
     let status = 'Non reconnu';
     let details = '';
+
+    if (ext === '.3ds') {
+      platform = 'G6/G7 3DS';
+      const totalSize = statSync(file).size;
+      const fd = openSync(file, 'r');
+      let info: CtrContainerInfo;
+      let codeBytes: Uint8Array | null = null;
+      try {
+        info = await parse3dsHeaderFromSlices(async (s, e) => readFileRange(fd, s, e), totalSize);
+        if (!info.encrypted && info.codeSizeInFile > 0) {
+          codeBytes = readFileRange(fd, info.codeOffsetInFile, info.codeOffsetInFile + info.codeSizeInFile);
+        }
+      } finally {
+        closeSync(fd);
+      }
+      const sha1 = await sha1Stream(file);
+      game = info.gameName ? `${info.gameName} (${info.titleId ?? ''})` : `${basename(file)} (${info.titleId ?? ''})`;
+      if (info.encrypted) {
+        status = 'Chiffrée (non déchiffrée)';
+        details = 'NCCH chiffré — déchiffrer via GodMode9';
+      } else if (codeBytes) {
+        const dec = info.codeCompressed ? autoDecompress3dsCode(codeBytes) : { data: codeBytes, wasCompressed: false };
+        const an = analyze3dsCode(info, dec.data);
+        if (an.readyToPatch) {
+          const res = patch3dsCode(dec.data, an, denom);
+          status = 'Patché ARM11 ✓';
+          details = `${an.sites.length} site(s), code.ips=${res.ipsPatch.length} o${an.noRareBranchOffset !== null ? ', shiny-lock détecté' : ''}`;
+        } else {
+          details = an.warnings.join(' ; ');
+        }
+      }
+      console.log(`| ${game} | ${platform} | \`${sha1}\` | ${status} | ${date} | ${details} |`);
+      continue;
+    }
+
+    const raw = new Uint8Array(readFileSync(file));
+    const sha1 = createHash('sha1').update(raw).digest('hex').toUpperCase();
 
     if (ext === '.gba') {
       platform = 'G3 GBA';
@@ -148,9 +211,9 @@ for (const file of files) {
         codeSizeInFile: raw.length,
         fileSize: raw.length,
       };
-      const an = analyze3dsCode(info, dec.code);
+      const an = analyze3dsCode(info, dec.data);
       if (an.readyToPatch) {
-        const res = patch3dsCode(dec.code, an, denom);
+        const res = patch3dsCode(dec.data, an, denom);
         status = 'Patché ARM11 ✓';
         details = `${an.sites.length} site(s), code.ips=${res.ipsPatch.length} o`;
       } else {
