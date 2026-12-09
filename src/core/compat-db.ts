@@ -11,8 +11,8 @@ export interface CompatEntry {
 
 const COMPAT_BY_CODE: Record<string, CompatEntry> = {
   // G3 GBA
-  BPEF: { id: 'BPEF', label: 'Pokémon Émeraude (FR)', tier: 'validated-emulator', note: 'Validé émulateur + VM Thumb (stub v5)' },
-  BPRF: { id: 'BPRF', label: 'Pokémon Rouge Feu (FR)', tier: 'verified-readonly', note: 'Vérifié binaire + VM Thumb + IPS' },
+  BPEF: { id: 'BPEF', label: 'Pokémon Émeraude (FR)', tier: 'validated-emulator', note: 'Validé mGBA + PKHeX (stub v6 Method 1)' },
+  BPRF: { id: 'BPRF', label: 'Pokémon Rouge Feu (FR)', tier: 'validated-emulator', note: 'Validé mGBA + PKHeX (stub v6 Method 1)' },
   BPEE: { id: 'BPEE', label: 'Pokémon Emerald (US)', tier: 'tested-vm', note: 'Signature identique + VM Thumb' },
   // G4–G5 NDS
   CPUF: { id: 'CPUF', label: 'Pokémon Platine (FR)', tier: 'validated-emulator', note: 'Validé émulateur + VM Thumb' },

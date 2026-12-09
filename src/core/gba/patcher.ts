@@ -345,9 +345,9 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
   }
   if (hook === null) {
     warnings.push('Routine CreateBoxMon (chargement OTID joueur) introuvable dans cette ROM.');
-  } else if (header.isOfficialGen3 && header.gameCode.slice(0, 3) !== 'BPE') {
+  } else if (header.isOfficialGen3 && header.gameCode.slice(0, 3) !== 'BPE' && header.gameCode.slice(0, 3) !== 'BPR') {
     warnings.push(
-      `Note ${header.gameName} : hook CreateBoxMon validé sur Émeraude ; vérifie la stabilité en émulateur sur cette révision.`
+      `Note ${header.gameName} : hook CreateBoxMon validé sur Émeraude & Rouge Feu ; vérifie la stabilité en émulateur sur cette révision.`
     );
   }
   if (freeSpaceOffset === null) {
