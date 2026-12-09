@@ -229,6 +229,11 @@ Suite de tests automatisés : **8 / 8 tests unitaires validés (`npm.cmd test`)*
 - **Preuve différentielle & statistique (`tests/vm-stubs.test.ts`) :** correspondance bit-à-bit sur 1 000 seeds entre la VM Thumb-1 et `simulateG3Method1Encounter`, Monte-Carlo sur 80 000 tirages GBA et 40 000 tirages GBC dans `±3,5σ`, vérification du contrat AAPCS (`r4–r11`, `sp`, `lr`) et décodeur ARM11/AArch64 vérifiant l'intégrité de `IsRareColor < 16`. La VM a immédiatement détecté et permis de corriger un bug d'épilogue `pop {r0}` sur la variante GCC `rOut=r0`.
 - **CLI de validation locale (`scripts/validate-rom.ts`, `npm run validate:rom`) :** calcule SHA-1/SHA-256, patche en mémoire et exécute le stub en VM sur un dump personnel local, puis formate une ligne Markdown prête pour `docs/validation.md`. **41 / 41 tests verts**.
 
+### 9.3 Phase 2 — Property-Based Testing, Fuzz Structuré & Robustesse Binaire
+- **Tests de propriétés déterministes (`tests/property-fuzz.test.ts`) :** 200 jeux de hunks aléatoires IPS (tri, contiguïté, frontières `0x454F45`/`0x454F46`), 100 jeux BPS (+ détection de bit corrompu CRC-32), 100 allers-retours BLZ *in-place* (+ rejet des données incompressibles), et 120 allers-retours LZ4 avec un encodeur complet à back-references (`lz4CompressBlock`).
+- **Fuzzing structuré (600 entrées) :** génération d'en-têtes valides GBA, GBC, NDS/NARC, 3DS NCSD/NCCH/ExeFS et Switch NSO0 suivis de mutations ciblées sur tailles/offsets/drapeaux → zéro crash, zéro blocage (`< 100 ms`), uniquement des `Error` propres.
+- **Durcissements binaires :** garde-fou de pointeurs ROM `0x08xxxxxx` sur le bloc `0xFF` candidat (`findRomPointerIntoRange` dans `src/core/gba/patcher.ts`), `readAsciiDiagnostic` préservant les octets non imprimables en `\xNN`, plafond LZ4 adaptatif (`64 Mo` sur appareils `<= 4 Go`), et clarification UI 3DS (le taux fixe `R` remplace le bonus Charme Chroma / Masuda). **46 / 46 tests verts**.
+
 
 
 

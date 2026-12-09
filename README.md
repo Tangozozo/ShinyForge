@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
   <img src="https://img.shields.io/badge/100%25_Client--Side-Zero_Backend-16181D?style=flat-square" alt="100% Client-Side" />
   <img src="https://img.shields.io/badge/Générations-G1_→_G9-E09132?style=flat-square" alt="G1 to G9" />
-  <img src="https://img.shields.io/badge/Tests-41%2F41_Passing-2EA043?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-46%2F46_Passing-2EA043?style=flat-square" alt="Tests Passing" />
   <a href="https://tangozozo.github.io/ShinyForge/"><img src="https://img.shields.io/badge/Demo-GitHub_Pages-16181D?style=flat-square" alt="Live Demo" /></a>
 </p>
 
@@ -136,6 +136,7 @@ src/
 tests/
 ├── patcher.test.ts # 32 tests unitaires (G1–G9, P0 sécurité, plugins, overlays Y9, BPS, Switch, Randomizer)
 ├── vm-stubs.test.ts # 6 tests VM (exécution réelle octets Thumb-1 GBA/NDS & SM83 GBC + différentiel + Monte-Carlo)
+├── property-fuzz.test.ts # 5 suites property-based (IPS/BPS/BLZ/LZ4) + fuzzer structuré (600 en-têtes mutés)
 └── smoke.test.ts   # 3 smoke-tests UI/CSP/WCAG (zéro innerHTML, contrat DOM, onglets, defaults)
 scripts/
 └── validate-rom.ts # CLI local `npm run validate:rom -- <rom>` (SHA-1/SHA-256 + VM sans upload)

@@ -482,7 +482,7 @@ function updateRatePreview() {
     notes.push('GBA : le hook CreateBoxMon préserve le seuil < 8 et la corrélation Méthode 1 ; Synchro / Joli Sourire peuvent être écrasés lors d’une relance.');
   }
   if (loadedKind === 'ctr' && ctrAnalysis) {
-    notes.push('3DS : assure-toi que le code.bin correspond à la version installée du jeu (v1.0 vs mise à jour v1.1–v1.5).');
+    notes.push('3DS : assure-toi que le code.bin correspond à la version installée (v1.0 vs MAJ). Le patch fixe le nombre de tirages R (il remplace le bonus Charme Chroma / Masuda au lieu de s’y additionner).');
   }
   if (loadedKind === 'nx' && nxAnalysis) {
     notes.push('Switch 1 (expérimental — calibrage en attente sur dumps réels) : vérifie que exefs/main correspond exactement au Build ID de ta mise à jour.');

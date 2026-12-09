@@ -158,6 +158,23 @@ export function findCreateBoxMonHook(bytes: Uint8Array): { hookOffset: number; r
   return null;
 }
 
+// Scan aligned 32-bit ROM words for pointers (0x08xxxxxx / 0x09xxxxxx) targeting [startOff, startOff + len)
+export function findRomPointerIntoRange(
+  bytes: Uint8Array,
+  startOff: number,
+  len: number
+): number | null {
+  const lo = (0x08000000 + startOff) >>> 0;
+  const hi = (lo + len) >>> 0;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let off = 0x200; off <= bytes.length - 4; off += 4) {
+    if (off >= startOff && off < startOff + len) continue;
+    const w = view.getUint32(off, true);
+    if (w >= lo && w < hi) return off;
+  }
+  return null;
+}
+
 // Find a 4-byte-aligned block of 0xFF free space anywhere in the ROM (scanning from the end).
 export function findFreeSpace(bytes: Uint8Array, neededBytes: number): number | null {
   const margin = 32;
@@ -285,11 +302,19 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
     );
   }
   if (freeSpaceOffset === null) {
-    warnings.push('Aucun bloc libre (0xFF, 100 octets) trouvé dans cette ROM.');
-  } else if (freeSpaceOffset + 0x64 > 0xffffff) {
-    warnings.push(
-      'Espace libre au-delà de 16 Mo : export ROM .gba et patch .bps actifs (.ips limité à 16 Mo).'
-    );
+    warnings.push('Aucun bloc libre (0xFF, 104 octets) trouvé dans cette ROM.');
+  } else {
+    const ptrRef = findRomPointerIntoRange(bytes, freeSpaceOffset, 0x68);
+    if (ptrRef !== null) {
+      warnings.push(
+        `Attention : un pointeur ROM à 0x${ptrRef.toString(16).toUpperCase()} référence le bloc 0xFF candidat (0x${freeSpaceOffset.toString(16).toUpperCase()}). Vérifie la ROM en émulateur.`
+      );
+    }
+    if (freeSpaceOffset + 0x68 > 0xffffff) {
+      warnings.push(
+        'Espace libre au-delà de 16 Mo : export ROM .gba et patch .bps actifs (.ips limité à 16 Mo).'
+      );
+    }
   }
 
   return {
