@@ -477,7 +477,7 @@
               <h4>Étape 1 — Quel fichier déposer dans ShinyForge ? (Obtenir <code>exefs/main</code>)</h4>
               <ul class="guide-list">
                 <li><strong>Fichier attendu :</strong> uniquement le fichier nommé <code>main</code> (sans extension) présent dans le dossier <code>exefs/</code> extrait de ton jeu. <strong>Ne dépose pas</strong> de <code>.nsp</code>, <code>.xci</code>, <code>romfs/</code>, <code>main.npdm</code>, <code>rtld</code>, <code>sdk</code> ou <code>subsdk*</code>.</li>
-                <li><strong>Depuis un émulateur (Ryujinx / Eden / Citron) :</strong> vérifie que la mise à jour du jeu est activée, fais <strong>clic droit sur le jeu → Extract Data → ExeFS</strong> (ou <em>Dump ExeFS</em>), ouvre le dossier extrait et glisse le fichier <code>main</code> dans ShinyForge.</li>
+                <li><strong>Depuis un PC (Ryujinx ou NxFileViewer) :</strong> dans <strong>Ryujinx</strong>, active ta mise à jour si tu en as une, fais <strong>clic droit sur le jeu → Extract Data → ExeFS</strong>, puis glisse le fichier <code>main</code> dans ShinyForge <em>(note : Eden / Citron n’extraient que la RomFS, pas l’ExeFS — utilise Ryujinx ou NxFileViewer pour extraire <code>main</code>, puis installe le <code>.ips</code> dans Eden)</em>.</li>
                 <li><strong>Depuis une Switch sous Atmosphère :</strong> ouvre <strong>nxdumptool</strong>, sélectionne le jeu (ou sa mise à jour installée) → <strong>ExeFS options → ExeFS section data dump</strong>, puis récupère le fichier <code>main</code> sur ta microSD.</li>
                 <li><strong>Version / mise à jour :</strong> extrais toujours <code>exefs/main</code> depuis la <strong>même mise à jour</strong> que celle lancée sur ta console ou ton émulateur (le <code>BUILD_ID</code> change à chaque patch officiel).</li>
               </ul>
@@ -548,7 +548,7 @@
               <h4>Step 1 — Which file to drop into ShinyForge (Extract <code>exefs/main</code>)</h4>
               <ul class="guide-list">
                 <li><strong>Expected file:</strong> only the extensionless file named <code>main</code> inside your game’s extracted <code>exefs/</code> folder. <strong>Do not drop</strong> <code>.nsp</code>, <code>.xci</code>, <code>romfs/</code>, <code>main.npdm</code>, <code>rtld</code>, <code>sdk</code>, or <code>subsdk*</code>.</li>
-                <li><strong>On an emulator (Ryujinx / Eden / Citron):</strong> make sure your game update is enabled, <strong>right-click the game → Extract Data → ExeFS</strong> (or <em>Dump ExeFS</em>), open the output folder, and drop the <code>main</code> file into ShinyForge.</li>
+                <li><strong>On PC (Ryujinx or NxFileViewer):</strong> in <strong>Ryujinx</strong>, make sure your game update is enabled, <strong>right-click the game → Extract Data → ExeFS</strong>, and drop the <code>main</code> file into ShinyForge <em>(note: Eden / Citron only dump RomFS, not ExeFS — extract <code>main</code> with Ryujinx or NxFileViewer, then install the <code>.ips</code> in Eden)</em>.</li>
                 <li><strong>On a Switch running Atmosphère:</strong> open <strong>nxdumptool</strong>, select your game (or installed update) → <strong>ExeFS options → ExeFS section data dump</strong>, then copy the <code>main</code> file from your microSD.</li>
                 <li><strong>Game update / version:</strong> always extract <code>exefs/main</code> from the <strong>exact same update</strong> you launch (the <code>BUILD_ID</code> changes with every official update).</li>
               </ul>

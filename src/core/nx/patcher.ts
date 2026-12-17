@@ -94,6 +94,76 @@ export function findAArch64IsRareColor(text: Uint8Array): number | null {
   return null;
 }
 
+// Shared matcher for `add wC, wC, #1` + `cmp wC, wMax/#imm` (or reversed) + backward `b.<cond>`
+function matchAArch64LoopTail(
+  view: DataView,
+  textLen: number,
+  scanStart: number,
+  scanEnd: number,
+  loopMustWrapOffset: number | null,
+  originOffset: number,
+  siteIndexBase: number,
+  labelPrefix: string
+): NxRerollSite | null {
+  const end = Math.min(textLen - 12, scanEnd);
+  for (let p = scanStart; p <= end; p += 4) {
+    const wAdd = view.getUint32(p, true);
+    // `add wC, wC, #1`: (w & 0xfffffc00) === 0x11000400 and Rn === Rd !== 31
+    if ((wAdd & 0xfffffc00) !== 0x11000400) continue;
+    const cReg = wAdd & 31;
+    if (((wAdd >>> 5) & 31) !== cReg || cReg === 31) continue;
+
+    const wCmp = view.getUint32(p + 4, true);
+    const wBr = view.getUint32(p + 8, true);
+
+    // Verify `wBr` is a backward conditional branch `b.<cond>` ((wBr & 0xff000010) === 0x54000000)
+    if ((wBr & 0xff000010) !== 0x54000000) continue;
+    let imm19 = (wBr >>> 5) & 0x7ffff;
+    if (imm19 & 0x40000) imm19 -= 0x80000;
+    if (imm19 >= 0) continue; // must jump backward
+    const branchTarget = p + 8 + imm19 * 4;
+    if (loopMustWrapOffset !== null && branchTarget >= loopMustWrapOffset) continue;
+
+    const cond = wBr & 0x0f;
+    const isCmpReg = (wCmp & 0xffe0fc1f) === 0x6b00001f;
+    const isCmpImm = (wCmp & 0xffc0001f) === 0x7100001f;
+    if (!isCmpReg && !isCmpImm) continue;
+
+    const rn = (wCmp >>> 5) & 31;
+    const rm = (wCmp >>> 16) & 31;
+
+    if (rn === cReg && (cond === 0x0b || cond === 0x03 || cond === 0x01)) {
+      return {
+        blOffset: originOffset,
+        addOffset: p,
+        cmpOffset: p + 4,
+        branchOffset: p + 8,
+        counterReg: cReg,
+        reversedCmp: false,
+        addInsn: wAdd,
+        cmpInsn: wCmp,
+        branchInsn: wBr,
+        label: `${labelPrefix} #${siteIndexBase}`,
+      };
+    }
+    if (isCmpReg && rm === cReg && (cond === 0x0c || cond === 0x08)) {
+      return {
+        blOffset: originOffset,
+        addOffset: p,
+        cmpOffset: p + 4,
+        branchOffset: p + 8,
+        counterReg: cReg,
+        reversedCmp: true,
+        addInsn: wAdd,
+        cmpInsn: wCmp,
+        branchInsn: wBr,
+        label: `${labelPrefix} #${siteIndexBase}`,
+      };
+    }
+  }
+  return null;
+}
+
 // Find all `bl <isRareOff>` callers and inspect their surrounding reroll loops
 function findAArch64RerollSites(text: Uint8Array, isRareOff: number): NxRerollSite[] {
   const view = new DataView(text.buffer, text.byteOffset, text.byteLength);
@@ -106,65 +176,57 @@ function findAArch64RerollSites(text: Uint8Array, isRareOff: number): NxRerollSi
     if (imm26 & 0x02000000) imm26 -= 0x04000000;
     if (off + imm26 * 4 !== isRareOff) continue;
 
-    // Scan forward up to +0x120 bytes for `add wC, wC, #1` + `cmp` + backward `b.<cond>`
-    const end = Math.min(text.length - 12, off + 0x120);
-    for (let p = off + 4; p <= end; p += 4) {
-      const wAdd = view.getUint32(p, true);
-      // `add wC, wC, #1`: (w & 0xfffffc00) === 0x11000400 and Rn === Rd
-      if ((wAdd & 0xfffffc00) !== 0x11000400) continue;
-      const cReg = wAdd & 31;
-      if (((wAdd >>> 5) & 31) !== cReg || cReg === 31) continue;
+    const site = matchAArch64LoopTail(
+      view,
+      text.length,
+      off + 4,
+      off + 0x120,
+      null,
+      off,
+      sites.length + 1,
+      'Boucle PID Switch'
+    );
+    if (site) sites.push(site);
+  }
 
-      const wCmp = view.getUint32(p + 4, true);
-      const wBr = view.getUint32(p + 8, true);
+  return sites;
+}
 
-      // Verify `wBr` is a backward conditional branch `b.<cond>` ((wBr & 0xff000010) === 0x54000000)
-      if ((wBr & 0xff000010) !== 0x54000000) continue;
-      let imm19 = (wBr >>> 5) & 0x7ffff;
-      if (imm19 & 0x40000) imm19 -= 0x80000;
-      if (imm19 >= 0) continue; // must jump backward
-      const cond = wBr & 0x0f;
+// Find Clang/LLVM inlined IsRareColor (< 16) reroll loops (e.g. Pokémon Legends: Arceus CoreData::Setup):
+// `eor w?, w?, w?, lsr #16` + `cmp wN, #0x10` + `b.lo/b.cc <exit>` + `add wC, wC, #1` + `cmp wC, wMax` + backward `b.<cond>`
+export function findAArch64InlinedRerollSites(text: Uint8Array): NxRerollSite[] {
+  const view = new DataView(text.buffer, text.byteOffset, text.byteLength);
+  const sites: NxRerollSite[] = [];
 
-      const isCmpReg = (wCmp & 0xffe0fc1f) === 0x6b00001f;
-      const isCmpImm = (wCmp & 0xffc0001f) === 0x7100001f;
-      if (!isCmpReg && !isCmpImm) continue;
+  for (let off = 24; off <= text.length - 16; off += 4) {
+    const insn = view.getUint32(off, true);
+    if ((insn & 0xfffffc1f) !== 0x7100401f) continue; // not `cmp wN, #0x10`
 
-      const rn = (wCmp >>> 5) & 31;
-      const rm = (wCmp >>> 16) & 31;
+    // Next instruction must be conditional branch on `< 16` (`b.lo` cond=0x3)
+    const next = view.getUint32(off + 4, true);
+    if ((next & 0xff00001f) !== 0x54000003) continue;
 
-      if (rn === cReg && (cond === 0x0b || cond === 0x03 || cond === 0x01)) {
-        // `cmp wC, wMax/#imm` + `b.lt` (0xB) / `b.lo` (0x3) / `b.ne` (0x1)
-        sites.push({
-          blOffset: off,
-          addOffset: p,
-          cmpOffset: p + 4,
-          branchOffset: p + 8,
-          counterReg: cReg,
-          reversedCmp: false,
-          addInsn: wAdd,
-          cmpInsn: wCmp,
-          branchInsn: wBr,
-          label: `Boucle PID Switch #${sites.length + 1}`,
-        });
-        break;
-      }
-      if (isCmpReg && rm === cReg && (cond === 0x0c || cond === 0x08)) {
-        // `cmp wMax, wC` + `b.gt` (0xC) / `b.hi` (0x8)
-        sites.push({
-          blOffset: off,
-          addOffset: p,
-          cmpOffset: p + 4,
-          branchOffset: p + 8,
-          counterReg: cReg,
-          reversedCmp: true,
-          addInsn: wAdd,
-          cmpInsn: wCmp,
-          branchInsn: wBr,
-          label: `Boucle PID Switch #${sites.length + 1}`,
-        });
+    // Require XOR fold (`eor wD, wN, wM, lsr #16`) within preceding 10 instructions
+    let hasXorFold = false;
+    for (let p = Math.max(0, off - 40); p < off; p += 4) {
+      if ((view.getUint32(p, true) & 0xffe0fc00) === 0x4a404000) {
+        hasXorFold = true;
         break;
       }
     }
+    if (!hasXorFold) continue;
+
+    const site = matchAArch64LoopTail(
+      view,
+      text.length,
+      off + 8,
+      off + 0x40,
+      off,
+      off,
+      sites.length + 1,
+      'Boucle PID Switch (inlinée)'
+    );
+    if (site) sites.push(site);
   }
 
   return sites;
@@ -175,7 +237,22 @@ export function analyzeSwitchNso(nsoBytes: Uint8Array): NxAnalysis {
   const warnings: string[] = [];
   const text = extractNsoTextSegment(nsoBytes, header);
 
-  const isRareColorOffset = findAArch64IsRareColor(text);
+  let isRareColorOffset = findAArch64IsRareColor(text);
+  const blSites = isRareColorOffset !== null ? findAArch64RerollSites(text, isRareColorOffset) : [];
+  const inlinedSites = findAArch64InlinedRerollSites(text);
+
+  // Merge without duplicates (keyed by cmpOffset)
+  const seenCmp = new Set<number>();
+  const sites: NxRerollSite[] = [];
+  for (const s of [...blSites, ...inlinedSites]) {
+    if (seenCmp.has(s.cmpOffset)) continue;
+    seenCmp.add(s.cmpOffset);
+    sites.push(s);
+  }
+  if (isRareColorOffset === null && sites.length > 0) {
+    isRareColorOffset = sites[0].blOffset;
+  }
+
   if (isRareColorOffset === null) {
     warnings.push(
       'Routine AArch64 IsRareColor (< 16) introuvable dans le segment .text de ce NSO0.'
@@ -190,7 +267,6 @@ export function analyzeSwitchNso(nsoBytes: Uint8Array): NxAnalysis {
     };
   }
 
-  const sites = findAArch64RerollSites(text, isRareColorOffset);
   if (sites.length === 0) {
     warnings.push(
       'IsRareColor (< 16) localisé, mais aucune boucle de relances PID compatible n’a été trouvée autour de ses appelants.'
