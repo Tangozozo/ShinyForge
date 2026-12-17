@@ -1107,7 +1107,7 @@ test('Phase 9 Switch 1: LZ4 + NSO0 parser + AArch64 IsRareColor scanner -> IPS32
   assert.equal(new DataView(plaPatch1.hunks[3].after.buffer).getUint32(0, true), encodeAArch64CmpImm12(21, 1));
 
   // 4. Pokémon Sword & Shield shape: `IsRareColor` starting with unshifted `eor w8, w1, w0` (4 bytes before `eor ..., lsr #16`)
-  // called via `bl` from both Xoroshiro128+ and global-RNG loops in CoreData::Setup.
+  // called via `bl` from CoreData::Setup (preheader `ldrb; cbz` + Xoroshiro128+ & global-RNG), CreateEgg, and Overworld8.
   const swshText = new Uint8Array(0x4000);
   const sv = new DataView(swshText.buffer);
   const swshFn = 0x2000;
@@ -1119,15 +1119,28 @@ test('Phase 9 Switch 1: LZ4 + NSO0 parser + AArch64 IsRareColor scanner -> IPS32
     0x1a9f27e0, // cset w0, lo              (0x2010)
     0xd65f03c0, // ret                      (0x2014)
   ].forEach((w, i) => sv.setUint32(swshFn + i * 4, w, true));
-  // Caller 1 (Xoroshiro128+): bl 0x2000; tbnz w0,#0; ldrb w8,[x19,#0x35]; add w21,w21,#1; cmp w21,w8; b.lo
+  // Preheader guard at 0x1064..0x1068 (`ldrb w8, [x19, #0x35]; cbz w8, +0x1A8`)
+  sv.setUint32(0x1064, 0x3940d668, true);
+  sv.setUint32(0x1068, 0x34000d48, true);
+  // Caller 1 (CoreData::Setup Xoroshiro128+): bl 0x2000; tbnz w0,#0; ldrb w8,[x19,#0x35]; add w21,w21,#1; cmp w21,w8; b.lo 0x1074
   writeAArch64Bl(swshText, 0x10a4, swshFn);
   [0x37000b40, 0x3940d668, 0x110006b5, 0x6b0802bf, 0x54fffde3].forEach((w, i) =>
     sv.setUint32(0x10a8 + i * 4, w, true)
   );
-  // Caller 2 (Global RNG): bl 0x2000; tbnz w0,#0; ldrb w8,[x19,#0x35]; add w21,w21,#1; cmp w21,w8; b.lo
+  // Caller 2 (CoreData::Setup Global RNG): bl 0x2000; tbnz w0,#0; ldrb w8,[x19,#0x35]; add w21,w21,#1; cmp w21,w8; b.lo 0x10c0
   writeAArch64Bl(swshText, 0x10d4, swshFn);
   [0x370009c0, 0x3940d668, 0x110006b5, 0x6b0802bf, 0x54fffec3].forEach((w, i) =>
     sv.setUint32(0x10d8 + i * 4, w, true)
+  );
+  // Caller 3 (CreateEgg): bl 0x2000; cmp w25,w24; b.hs +0xC; add w25,w25,#1; tbz w0,#0,-0x28
+  writeAArch64Bl(swshText, 0x1478, swshFn);
+  [0x6b18033f, 0x54000062, 0x11000739, 0x3607fec0].forEach((w, i) =>
+    sv.setUint32(0x147c + i * 4, w, true)
+  );
+  // Caller 4 (Overworld8 field spawner): bl 0x2000; mov w24,w0; cmp w25,w23; b.hs +0xC; add w25,w25,#1; tbz w0,#0,-0x3C
+  writeAArch64Bl(swshText, 0x18b0, swshFn);
+  [0x2a000318, 0x6b17033f, 0x54000062, 0x11000739, 0x3607fe20].forEach((w, i) =>
+    sv.setUint32(0x18b4 + i * 4, w, true)
   );
   const swshNso = new Uint8Array(NSO_HEADER_SIZE + swshText.length);
   const snv = new DataView(swshNso.buffer);
@@ -1142,9 +1155,25 @@ test('Phase 9 Switch 1: LZ4 + NSO0 parser + AArch64 IsRareColor scanner -> IPS32
   const swshAn = analyzeSwitchNso(swshNso);
   assert.equal(swshAn.readyToPatch, true);
   assert.equal(swshAn.isRareColorOffset, swshFn);
-  assert.equal(swshAn.sites.length, 2);
+  assert.equal(swshAn.sites.length, 4);
+  assert.equal(swshAn.sites[0].guardCbzOffset, 0x1068);
   assert.equal(swshAn.sites[0].cmpOffset, 0x10b4);
   assert.equal(swshAn.sites[1].cmpOffset, 0x10e4);
+  assert.equal(swshAn.sites[2].cmpOffset, 0x147c);
+  assert.equal(swshAn.sites[2].exitBranchOnlyIn1of1, true);
+  assert.equal(swshAn.sites[3].cmpOffset, 0x18b8);
+  assert.equal(swshAn.sites[3].exitBranchOnlyIn1of1, true);
+
+  const swshP1 = patchSwitchNso(swshAn, 1);
+  // 1 guard cbz->nop + 2×(nop+cmp#1) + 2×(exit b.hs->nop) = 7 hunks
+  assert.equal(swshP1.hunks.length, 7);
+  assert.equal(swshP1.hunks[0].offset, NSO_HEADER_SIZE + 0x1068);
+  assert.equal(swshP1.hunks[5].offset, NSO_HEADER_SIZE + 0x1480);
+  assert.equal(swshP1.hunks[6].offset, NSO_HEADER_SIZE + 0x18bc);
+  const swshP100 = patchSwitchNso(swshAn, 100);
+  // 1 guard cbz->nop + 4×(cmp wC, #41) = 5 hunks
+  assert.equal(swshP100.hunks.length, 5);
+  assert.equal(new DataView(swshP100.hunks[4].after.buffer).getUint32(0, true), encodeAArch64CmpImm12(25, 41));
 });
 
 test('Optional shiny-lock bypass: G5 NDS & 3DS unlock locks only when explicitly enabled', () => {

@@ -16,9 +16,12 @@ export interface NxRerollSite {
   blOffset: number;       // Offset inside `.text` of `bl IsRareColor`
   addOffset: number;      // Offset inside `.text` of `add wC, wC, #1`
   cmpOffset: number;      // Offset inside `.text` of `cmp wC, wMax` / `cmp wMax, wC` / `cmp wC, #imm`
-  branchOffset: number;   // Offset inside `.text` of backward conditional branch
+  branchOffset: number;   // Offset inside `.text` of loop-exit or loop-back conditional branch
   counterReg: number;     // w0..w30 loop counter register
-  reversedCmp: boolean;   // true when original was `cmp wMax, wC; b.gt/b.hi`
+  reversedCmp: boolean;   // true when original was `cmp wMax, wC; b.gt/b.hi/b.ls/b.le`
+  exitBranchOnlyIn1of1?: boolean; // true for `cmp; b.hs/b.ge exit; add; tbz/cbz loop` (SwSh Overworld8 / CreateEgg)
+  guardCbzOffset?: number; // optional preheader `cbz wMax, <skip>` right after `ldrb wMax, [...]`
+  guardCbzInsn?: number;   // original preheader `cbz` word
   addInsn: number;        // Original `add` word (avoids re-decompressing LZ4 on rate change)
   cmpInsn: number;        // Original `cmp` word
   branchInsn: number;     // Original conditional branch word
@@ -119,6 +122,27 @@ export function findAArch64IsRareColor(text: Uint8Array): number | null {
   return findAllAArch64IsRareColor(text)[0] ?? null;
 }
 
+// Locate preheader `ldrb wMax, [xBase, #imm]; cbz wMax, <skip>` guarding a `CoreData::Setup` reroll loop
+function findPreheaderRareCountCbz(
+  view: DataView,
+  loopStart: number,
+  maxReg: number
+): { offset: number; insn: number } | undefined {
+  if (maxReg < 0 || maxReg > 30 || loopStart < 8) return undefined;
+  const scanMin = Math.max(4, loopStart - 0x24);
+  for (let p = loopStart - 4; p >= scanMin; p -= 4) {
+    const w = view.getUint32(p, true);
+    if ((w & 0xff00001f) !== ((0x34000000 | maxReg) >>> 0)) continue; // not `cbz w<maxReg>, ...`
+    let imm19 = (w >>> 5) & 0x7ffff;
+    if (imm19 & 0x40000) imm19 -= 0x80000;
+    if (imm19 <= 0 || p + imm19 * 4 <= loopStart) continue; // must jump forward past loop start
+    const prev = view.getUint32(p - 4, true);
+    if ((prev & 0xffc0001f) !== ((0x39400000 | maxReg) >>> 0)) continue; // preceded by `ldrb w<maxReg>, [xBase, #imm]`
+    return { offset: p, insn: w };
+  }
+  return undefined;
+}
+
 // Shared matcher for `add wC, wC, #1` + `cmp wC, wMax/#imm` (or reversed) + backward `b.<cond>`
 function matchAArch64LoopTail(
   view: DataView,
@@ -158,6 +182,7 @@ function matchAArch64LoopTail(
     const rm = (wCmp >>> 16) & 31;
 
     if (rn === cReg && (cond === 0x0b || cond === 0x03 || cond === 0x01)) {
+      const guard = isCmpReg ? findPreheaderRareCountCbz(view, branchTarget, rm) : undefined;
       return {
         blOffset: originOffset,
         addOffset: p,
@@ -165,6 +190,8 @@ function matchAArch64LoopTail(
         branchOffset: p + 8,
         counterReg: cReg,
         reversedCmp: false,
+        guardCbzOffset: guard?.offset,
+        guardCbzInsn: guard?.insn,
         addInsn: wAdd,
         cmpInsn: wCmp,
         branchInsn: wBr,
@@ -172,6 +199,7 @@ function matchAArch64LoopTail(
       };
     }
     if (isCmpReg && rm === cReg && (cond === 0x0c || cond === 0x08)) {
+      const guard = findPreheaderRareCountCbz(view, branchTarget, rn);
       return {
         blOffset: originOffset,
         addOffset: p,
@@ -179,10 +207,90 @@ function matchAArch64LoopTail(
         branchOffset: p + 8,
         counterReg: cReg,
         reversedCmp: true,
+        guardCbzOffset: guard?.offset,
+        guardCbzInsn: guard?.insn,
         addInsn: wAdd,
         cmpInsn: wCmp,
         branchInsn: wBr,
         label: `${labelPrefix} #${siteIndexBase}`,
+      };
+    }
+  }
+  return null;
+}
+
+// Matcher for post-call exit-check reroll loops (e.g. SwSh Overworld8 & CreateEgg):
+// `bl IsRareColor` + [0..3 insns] + `cmp wC, wMax` + forward `b.hs/b.ge <exit>` + `add wC, wC, #1` + backward `tbz/cbz w0, <loop>`
+function matchAArch64PostCallCmpExitLoop(
+  view: DataView,
+  textLen: number,
+  blOffset: number,
+  siteIndexBase: number
+): NxRerollSite | null {
+  const end = Math.min(textLen - 16, blOffset + 0x14);
+  for (let p = blOffset + 4; p <= end; p += 4) {
+    const wCmp = view.getUint32(p, true);
+    const isCmpReg = (wCmp & 0xffe0fc1f) === 0x6b00001f;
+    const isCmpImm = (wCmp & 0xffc0001f) === 0x7100001f;
+    if (!isCmpReg && !isCmpImm) continue;
+
+    const wExit = view.getUint32(p + 4, true);
+    if ((wExit & 0xff000010) !== 0x54000000) continue; // not `b.<cond>`
+    let exitImm19 = (wExit >>> 5) & 0x7ffff;
+    if (exitImm19 & 0x40000) exitImm19 -= 0x80000;
+    if (exitImm19 <= 0) continue; // exit branch must jump forward
+
+    const wAdd = view.getUint32(p + 8, true);
+    if ((wAdd & 0xfffffc00) !== 0x11000400) continue; // not `add wC, wC, #1`
+    const cReg = wAdd & 31;
+    if (((wAdd >>> 5) & 31) !== cReg || cReg === 31) continue;
+
+    const wBack = view.getUint32(p + 12, true);
+    let backTarget: number | null = null;
+    if (((wBack & 0xfff8001f) >>> 0) === 0x36000000) {
+      // `tbz w0, #0, <loop>`
+      let imm14 = (wBack >>> 5) & 0x3fff;
+      if (imm14 & 0x2000) imm14 -= 0x4000;
+      if (imm14 < 0) backTarget = p + 12 + imm14 * 4;
+    } else if (((wBack & 0xff00001f) >>> 0) === 0x34000000) {
+      // `cbz w0, <loop>`
+      let imm19 = (wBack >>> 5) & 0x7ffff;
+      if (imm19 & 0x40000) imm19 -= 0x80000;
+      if (imm19 < 0) backTarget = p + 12 + imm19 * 4;
+    }
+    if (backTarget === null || backTarget >= blOffset || blOffset - backTarget > 0x200) continue;
+
+    const exitCond = wExit & 0x0f;
+    const rn = (wCmp >>> 5) & 31;
+    const rm = (wCmp >>> 16) & 31;
+    if (rn === cReg && (exitCond === 0x02 || exitCond === 0x0a)) {
+      return {
+        blOffset,
+        addOffset: p + 8,
+        cmpOffset: p,
+        branchOffset: p + 4,
+        counterReg: cReg,
+        reversedCmp: false,
+        exitBranchOnlyIn1of1: true,
+        addInsn: wAdd,
+        cmpInsn: wCmp,
+        branchInsn: wExit,
+        label: `Boucle PID Switch Overworld/Œuf #${siteIndexBase}`,
+      };
+    }
+    if (isCmpReg && rm === cReg && (exitCond === 0x09 || exitCond === 0x0d)) {
+      return {
+        blOffset,
+        addOffset: p + 8,
+        cmpOffset: p,
+        branchOffset: p + 4,
+        counterReg: cReg,
+        reversedCmp: true,
+        exitBranchOnlyIn1of1: true,
+        addInsn: wAdd,
+        cmpInsn: wCmp,
+        branchInsn: wExit,
+        label: `Boucle PID Switch Overworld/Œuf #${siteIndexBase}`,
       };
     }
   }
@@ -203,16 +311,17 @@ function findAArch64RerollSites(text: Uint8Array, isRareTargets: readonly number
     if (imm26 & 0x02000000) imm26 -= 0x04000000;
     if (!targetSet.has(off + imm26 * 4)) continue;
 
-    const site = matchAArch64LoopTail(
-      view,
-      text.length,
-      off + 4,
-      off + 0x40,
-      off, // backward branch MUST wrap `bl IsRareColor` (prevents matching unrelated trailing loops!)
-      off,
-      sites.length + 1,
-      'Boucle PID Switch'
-    );
+    const site =
+      matchAArch64LoopTail(
+        view,
+        text.length,
+        off + 4,
+        off + 0x40,
+        off, // backward branch MUST wrap `bl IsRareColor` (prevents matching unrelated trailing loops!)
+        off,
+        sites.length + 1,
+        'Boucle PID Switch'
+      ) ?? matchAArch64PostCallCmpExitLoop(view, text.length, off, sites.length + 1);
     if (site) sites.push(site);
   }
 
@@ -295,6 +404,7 @@ export function findAArch64InlinedRerollSites(text: Uint8Array): NxRerollSite[] 
         const rm = (wCmp >>> 16) & 31;
         if (rn === cReg && (exitCond === 0x02 || exitCond === 0x0a)) {
           // `cmp wC, wMax/#imm` + forward `b.hs` (0x2) / `b.ge` (0xA)
+          const guard = isCmpReg ? findPreheaderRareCountCbz(view, loopStart, rm) : undefined;
           sites.push({
             blOffset: off,
             addOffset: p,
@@ -302,6 +412,8 @@ export function findAArch64InlinedRerollSites(text: Uint8Array): NxRerollSite[] 
             branchOffset: p + 8,
             counterReg: cReg,
             reversedCmp: false,
+            guardCbzOffset: guard?.offset,
+            guardCbzInsn: guard?.insn,
             addInsn: wAdd,
             cmpInsn: wCmp,
             branchInsn: wExitBr,
@@ -311,6 +423,7 @@ export function findAArch64InlinedRerollSites(text: Uint8Array): NxRerollSite[] 
         }
         if (isCmpReg && rm === cReg && (exitCond === 0x09 || exitCond === 0x0d)) {
           // `cmp wMax, wC` + forward `b.ls` (0x9) / `b.le` (0xD)
+          const guard = findPreheaderRareCountCbz(view, loopStart, rn);
           sites.push({
             blOffset: off,
             addOffset: p,
@@ -318,6 +431,8 @@ export function findAArch64InlinedRerollSites(text: Uint8Array): NxRerollSite[] 
             branchOffset: p + 8,
             counterReg: cReg,
             reversedCmp: true,
+            guardCbzOffset: guard?.offset,
+            guardCbzInsn: guard?.insn,
             addInsn: wAdd,
             cmpInsn: wCmp,
             branchInsn: wExitBr,
@@ -546,9 +661,49 @@ export function patchSwitchNso(
   const plan = computeRerollPlan(targetDenominator, 4096);
   const hunks: PatchHunk[] = [];
   const lines: AsmLine[] = [];
+  const patchedGuardOffsets = new Set<number>();
 
   for (const site of analysis.sites) {
+    if (
+      site.guardCbzOffset !== undefined &&
+      site.guardCbzInsn !== undefined &&
+      !patchedGuardOffsets.has(site.guardCbzOffset)
+    ) {
+      patchedGuardOffsets.add(site.guardCbzOffset);
+      const nsoGuardOff = NSO_HEADER_SIZE + site.guardCbzOffset;
+      hunks.push({
+        offset: nsoGuardOff,
+        label: `${site.label} : levée garde rareTryCount=0 (cbz -> nop)`,
+        before: u32le(site.guardCbzInsn),
+        after: u32le(AARCH64_NOP),
+      });
+      lines.push({
+        offset: nsoGuardOff,
+        hex: fmtWordLE(AARCH64_NOP),
+        mnemonic: 'nop',
+        comment: 'Entre dans la boucle même si rareTryCount == 0 (fossiles / sans Charme)',
+      });
+    }
+
     if (targetDenominator === 1) {
+      if (site.exitBranchOnlyIn1of1) {
+        // Post-call `cmp; b.hs/b.ge exit; add; tbz/cbz w0, loop`: NOPing the exit branch keeps looping until IsRareColor < 16.
+        const nsoBrOff = NSO_HEADER_SIZE + site.branchOffset;
+        hunks.push({
+          offset: nsoBrOff,
+          label: `${site.label} : sortie boucle désactivée (1/1 légal)`,
+          before: u32le(site.branchInsn),
+          after: u32le(AARCH64_NOP),
+        });
+        lines.push({
+          offset: nsoBrOff,
+          hex: fmtWordLE(AARCH64_NOP),
+          mnemonic: 'nop',
+          comment: `${site.label} : relance jusqu'à IsRareColor < 16`,
+        });
+        continue;
+      }
+
       // NOP `add wC, wC, #1` (keeps wC = 0) AND force `cmp wC, #1` so `0 < 1` holds even when
       // vanilla `rareTryCount == 0` (e.g. Pokémon Sword/Shield without Shiny Charm).
       const nsoAddOff = NSO_HEADER_SIZE + site.addOffset;
