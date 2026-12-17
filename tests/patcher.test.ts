@@ -1035,14 +1035,28 @@ test('Phase 9 Switch 1: LZ4 + NSO0 parser + AArch64 IsRareColor scanner -> IPS32
   assert.equal(p1.hunks.length, 2);
   assert.equal(new DataView(p1.hunks[0].after.buffer).getUint32(0, true), 0xd503201f);
 
-  // 3. Clang/LLVM inlined IsRareColor (< 16) reroll loop (Pokémon Legends: Arceus CoreData::Setup shape)
-  // Includes an `and #0xfff0` + `eor lsr #16` + `cmp #0x10` + `b.lo` + `ldrb` + `add w21,#1` + `cmp w21,w8` + `b.lo -0x40`,
-  // plus a non-loop decoy (`cset` instead of `b.lo`) that MUST be ignored.
+  // 3. Clang/LLVM inlined IsRareColor (< 16) reroll loops (Pokémon Legends: Arceus CoreData::Setup):
+  // - Form B (primary Xoroshiro128+ overworld loop): `add w9,#1; cmp w9,w8; b.hs +0x1C` + `eor lsr #16` + `cmp w15,#15; b.hi -0x3C`
+  // - Form A (global-RNG fallback loop): `eor lsr #16` + `cmp w8,#16; b.lo` + `ldrb` + `add w21,#1; cmp w21,w8; b.lo -0x40`
+  // - Plus a non-loop decoy (`cset`) that MUST be ignored.
   const plaText = new Uint8Array(0x4000);
   const pv = new DataView(plaText.buffer);
   // Decoy check (no loop)
   [0x121c2c0a, 0x4a40414a, 0x7100411f, 0x1a9f27e8].forEach((w, i) => pv.setUint32(0x400 + i * 4, w, true));
-  // Real inlined reroll loop at 0x1240..0x1288
+  // Form B: primary Xoroshiro128+ loop at 0x0C44..0x0C80
+  const xoroWords = [
+    0x11000529, // add w9, w9, #1          (0x0C60)
+    0x6b08013f, // cmp w9, w8              (0x0C64)
+    0x540000e2, // b.hs +0x1C (exit)       (0x0C68)
+    0x121c2dcf, // and w15, w14, #0xfff0   (0x0C6C)
+    0x4a4e41ef, // eor w15, w15, w14, lsr #16
+    0x4a0c01ef, // eor w15, w15, w12
+    0x4a0a01ef, // eor w15, w15, w10
+    0x71003dff, // cmp w15, #15            (0x0C7C)
+    0x54fffe28, // b.hi -0x3C (-> 0x0C44)  (0x0C80)
+  ];
+  xoroWords.forEach((w, i) => pv.setUint32(0x0c60 + i * 4, w, true));
+  // Form A: global-RNG fallback loop at 0x1248..0x1288
   const loopWords = [
     0x121c2c0a, // and w10, w0, #0xfff0
     0x4a40414a, // eor w10, w10, w0, lsr #16
@@ -1069,16 +1083,23 @@ test('Phase 9 Switch 1: LZ4 + NSO0 parser + AArch64 IsRareColor scanner -> IPS32
 
   const plaAn = analyzeSwitchNso(plaNso);
   assert.equal(plaAn.readyToPatch, true);
-  assert.equal(plaAn.sites.length, 1);
-  assert.equal(plaAn.sites[0].counterReg, 21);
-  assert.equal(plaAn.sites[0].cmpOffset, 0x1284);
+  assert.equal(plaAn.sites.length, 2);
+  assert.equal(plaAn.sites[0].counterReg, 9);
+  assert.equal(plaAn.sites[0].cmpOffset, 0x0c64);
+  assert.equal(plaAn.sites[1].counterReg, 21);
+  assert.equal(plaAn.sites[1].cmpOffset, 0x1284);
   const plaPatch100 = patchSwitchNso(plaAn, 100);
-  assert.equal(plaPatch100.hunks.length, 1);
-  assert.equal(plaPatch100.hunks[0].offset, NSO_HEADER_SIZE + 0x1284);
-  assert.equal(new DataView(plaPatch100.hunks[0].after.buffer).getUint32(0, true), encodeAArch64CmpImm12(21, 41));
+  assert.equal(plaPatch100.hunks.length, 2);
+  assert.equal(plaPatch100.hunks[0].offset, NSO_HEADER_SIZE + 0x0c64);
+  assert.equal(new DataView(plaPatch100.hunks[0].after.buffer).getUint32(0, true), encodeAArch64CmpImm12(9, 41));
+  assert.equal(plaPatch100.hunks[1].offset, NSO_HEADER_SIZE + 0x1284);
+  assert.equal(new DataView(plaPatch100.hunks[1].after.buffer).getUint32(0, true), encodeAArch64CmpImm12(21, 41));
   const plaPatch1 = patchSwitchNso(plaAn, 1);
-  assert.equal(plaPatch1.hunks[0].offset, NSO_HEADER_SIZE + 0x1280);
+  assert.equal(plaPatch1.hunks.length, 2);
+  assert.equal(plaPatch1.hunks[0].offset, NSO_HEADER_SIZE + 0x0c60);
   assert.equal(new DataView(plaPatch1.hunks[0].after.buffer).getUint32(0, true), 0xd503201f);
+  assert.equal(plaPatch1.hunks[1].offset, NSO_HEADER_SIZE + 0x1280);
+  assert.equal(new DataView(plaPatch1.hunks[1].after.buffer).getUint32(0, true), 0xd503201f);
 });
 
 test('Optional shiny-lock bypass: G5 NDS & 3DS unlock locks only when explicitly enabled', () => {

@@ -193,18 +193,17 @@ function findAArch64RerollSites(text: Uint8Array, isRareOff: number): NxRerollSi
 }
 
 // Find Clang/LLVM inlined IsRareColor (< 16) reroll loops (e.g. Pokémon Legends: Arceus CoreData::Setup):
-// `eor w?, w?, w?, lsr #16` + `cmp wN, #0x10` + `b.lo/b.cc <exit>` + `add wC, wC, #1` + `cmp wC, wMax` + backward `b.<cond>`
+// Form A (post-check counter): `eor lsr #16` + `cmp wN, #0x10` + `b.lo <exit>` + `add wC, wC, #1` + `cmp wC, wMax` + backward `b.<cond>`
+// Form B (pre-check counter, Xoroshiro128+): `add wC, wC, #1` + `cmp wC, wMax` + `b.hs/b.ge <exit>` + `eor lsr #16` + `cmp wN, #0x0F/#0x10` + backward `b.hi/b.hs`
 export function findAArch64InlinedRerollSites(text: Uint8Array): NxRerollSite[] {
   const view = new DataView(text.buffer, text.byteOffset, text.byteLength);
   const sites: NxRerollSite[] = [];
 
   for (let off = 24; off <= text.length - 16; off += 4) {
     const insn = view.getUint32(off, true);
-    if ((insn & 0xfffffc1f) !== 0x7100401f) continue; // not `cmp wN, #0x10`
-
-    // Next instruction must be conditional branch on `< 16` (`b.lo` cond=0x3)
-    const next = view.getUint32(off + 4, true);
-    if ((next & 0xff00001f) !== 0x54000003) continue;
+    const isCmp16 = (insn & 0xfffffc1f) === 0x7100401f; // `cmp wN, #0x10`
+    const isCmp15 = (insn & 0xfffffc1f) === 0x71003c1f; // `cmp wN, #0x0F` (LLVM `> 15` == `>= 16`)
+    if (!isCmp16 && !isCmp15) continue;
 
     // Require XOR fold (`eor wD, wN, wM, lsr #16`) within preceding 10 instructions
     let hasXorFold = false;
@@ -216,17 +215,91 @@ export function findAArch64InlinedRerollSites(text: Uint8Array): NxRerollSite[] 
     }
     if (!hasXorFold) continue;
 
-    const site = matchAArch64LoopTail(
-      view,
-      text.length,
-      off + 8,
-      off + 0x40,
-      off,
-      off,
-      sites.length + 1,
-      'Boucle PID Switch (inlinée)'
-    );
-    if (site) sites.push(site);
+    const next = view.getUint32(off + 4, true);
+
+    // Form A: `cmp wN, #0x10` + `b.lo <exit>` followed by `add wC, wC, #1; cmp; b.<cond>`
+    if (isCmp16 && (next & 0xff00001f) === 0x54000003) {
+      const site = matchAArch64LoopTail(
+        view,
+        text.length,
+        off + 8,
+        off + 0x40,
+        off,
+        off,
+        sites.length + 1,
+        'Boucle PID Switch (inlinée)'
+      );
+      if (site) {
+        sites.push(site);
+        continue;
+      }
+    }
+
+    // Form B: `cmp wN, #0x0F; b.hi <loop>` OR `cmp wN, #0x10; b.hs <loop>` (backward branch)
+    // preceded within [-0x30 .. -0x0C] by `add wC, wC, #1; cmp wC, wMax; b.hs/b.ge <exit>`
+    const wantCond = isCmp15 ? 0x08 : 0x02; // b.hi (0x8) for #15, b.hs (0x2) for #16
+    if ((next & 0xff00001f) === (0x54000000 | wantCond)) {
+      let imm19 = (next >>> 5) & 0x7ffff;
+      if (imm19 & 0x40000) imm19 -= 0x80000;
+      if (imm19 >= 0) continue; // must jump backward
+      const loopStart = off + 4 + imm19 * 4;
+      if (loopStart < 0 || loopStart >= off) continue;
+
+      const scanMin = Math.max(loopStart, off - 0x38);
+      for (let p = off - 12; p >= scanMin; p -= 4) {
+        const wAdd = view.getUint32(p, true);
+        if ((wAdd & 0xfffffc00) !== 0x11000400) continue;
+        const cReg = wAdd & 31;
+        if (((wAdd >>> 5) & 31) !== cReg || cReg === 31) continue;
+
+        const wCmp = view.getUint32(p + 4, true);
+        const wExitBr = view.getUint32(p + 8, true);
+        if ((wExitBr & 0xff000010) !== 0x54000000) continue;
+        let exitImm19 = (wExitBr >>> 5) & 0x7ffff;
+        if (exitImm19 & 0x40000) exitImm19 -= 0x80000;
+        if (exitImm19 <= 0) continue; // exit branch jumps forward past shiny check
+
+        const exitCond = wExitBr & 0x0f;
+        const isCmpReg = (wCmp & 0xffe0fc1f) === 0x6b00001f;
+        const isCmpImm = (wCmp & 0xffc0001f) === 0x7100001f;
+        if (!isCmpReg && !isCmpImm) continue;
+
+        const rn = (wCmp >>> 5) & 31;
+        const rm = (wCmp >>> 16) & 31;
+        if (rn === cReg && (exitCond === 0x02 || exitCond === 0x0a)) {
+          // `cmp wC, wMax/#imm` + forward `b.hs` (0x2) / `b.ge` (0xA)
+          sites.push({
+            blOffset: off,
+            addOffset: p,
+            cmpOffset: p + 4,
+            branchOffset: p + 8,
+            counterReg: cReg,
+            reversedCmp: false,
+            addInsn: wAdd,
+            cmpInsn: wCmp,
+            branchInsn: wExitBr,
+            label: `Boucle PID Switch Xoroshiro #${sites.length + 1}`,
+          });
+          break;
+        }
+        if (isCmpReg && rm === cReg && (exitCond === 0x09 || exitCond === 0x0d)) {
+          // `cmp wMax, wC` + forward `b.ls` (0x9) / `b.le` (0xD)
+          sites.push({
+            blOffset: off,
+            addOffset: p,
+            cmpOffset: p + 4,
+            branchOffset: p + 8,
+            counterReg: cReg,
+            reversedCmp: true,
+            addInsn: wAdd,
+            cmpInsn: wCmp,
+            branchInsn: wExitBr,
+            label: `Boucle PID Switch Xoroshiro #${sites.length + 1}`,
+          });
+          break;
+        }
+      }
+    }
   }
 
   return sites;
@@ -383,19 +456,26 @@ export function patchSwitchNso(
 
       if (site.reversedCmp) {
         const oldCond = site.branchInsn & 0x0f;
-        const newCond = oldCond === 0x0c ? 0x0b : 0x03;
-        const newBr = ((site.branchInsn & ~0x0f) | newCond) >>> 0;
+        const flipped =
+          oldCond === 0x0c
+            ? { cond: 0x0b, name: 'b.lt' }
+            : oldCond === 0x09
+              ? { cond: 0x02, name: 'b.hs' }
+              : oldCond === 0x0d
+                ? { cond: 0x0a, name: 'b.ge' }
+                : { cond: 0x03, name: 'b.lo' };
+        const newBr = ((site.branchInsn & ~0x0f) | flipped.cond) >>> 0;
         const nsoBrOff = NSO_HEADER_SIZE + site.branchOffset;
         hunks.push({
           offset: nsoBrOff,
-          label: `${site.label} : inversion branche (${newCond === 0x0b ? 'b.lt' : 'b.lo'})`,
+          label: `${site.label} : inversion branche (${flipped.name})`,
           before: u32le(site.branchInsn),
           after: u32le(newBr),
         });
         lines.push({
           offset: nsoBrOff,
           hex: fmtWordLE(newBr),
-          mnemonic: newCond === 0x0b ? 'b.lt <loop>' : 'b.lo <loop>',
+          mnemonic: `${flipped.name} <target>`,
           comment: 'Alignement condition sur cmp wC, #R',
         });
       }
