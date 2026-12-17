@@ -55,6 +55,7 @@ import { NSO_HEADER_SIZE, parseNsoHeader } from '../src/core/nx/nso.ts';
 import {
   analyzeSwitchNso,
   encodeAArch64CmpImm12,
+  encodeAArch64MovzImm16,
   patchSwitchNso,
 } from '../src/core/nx/patcher.ts';
 import { findAllPatterns, findPattern, parseHexPattern } from '../src/core/plugins/matcher.ts';
@@ -1142,6 +1143,12 @@ test('Phase 9 Switch 1: LZ4 + NSO0 parser + AArch64 IsRareColor scanner -> IPS32
   [0x2a000318, 0x6b17033f, 0x54000062, 0x11000739, 0x3607fe20].forEach((w, i) =>
     sv.setUint32(0x18b4 + i * 4, w, true)
   );
+  // Dynamax Adventures (Crown Tundra Max Lair): mov w1,#632 ... ldr w23,[x8,#0x26E4]; orr w8,wzr,#3; csinc w24,w8,wzr,ne ... cmp w23,#1
+  sv.setUint32(0x2800, 0x52804f01, true);
+  sv.setUint32(0x2818, 0xb966e517, true);
+  sv.setUint32(0x281c, 0x320007e8, true);
+  sv.setUint32(0x2820, 0x1a9f1518, true);
+  sv.setUint32(0x2878, 0x710006ff, true);
   const swshNso = new Uint8Array(NSO_HEADER_SIZE + swshText.length);
   const snv = new DataView(swshNso.buffer);
   for (let i = 0; i < 4; i++) swshNso[i] = 'NSO0'.charCodeAt(i);
@@ -1163,17 +1170,26 @@ test('Phase 9 Switch 1: LZ4 + NSO0 parser + AArch64 IsRareColor scanner -> IPS32
   assert.equal(swshAn.sites[2].exitBranchOnlyIn1of1, true);
   assert.equal(swshAn.sites[3].cmpOffset, 0x18b8);
   assert.equal(swshAn.sites[3].exitBranchOnlyIn1of1, true);
+  assert.equal(swshAn.dynamaxSite?.denomOffset, 0x2818);
+  assert.equal(swshAn.dynamaxSite?.numOffset, 0x2820);
 
   const swshP1 = patchSwitchNso(swshAn, 1);
-  // 1 guard cbz->nop + 2×(nop+cmp#1) + 2×(exit b.hs->nop) = 7 hunks
-  assert.equal(swshP1.hunks.length, 7);
+  // 1 guard cbz->nop + 2×(nop+cmp#1) + 2×(exit b.hs->nop) + 1 Dynamax mov w23,#1 = 8 hunks
+  assert.equal(swshP1.hunks.length, 8);
   assert.equal(swshP1.hunks[0].offset, NSO_HEADER_SIZE + 0x1068);
   assert.equal(swshP1.hunks[5].offset, NSO_HEADER_SIZE + 0x1480);
   assert.equal(swshP1.hunks[6].offset, NSO_HEADER_SIZE + 0x18bc);
+  assert.equal(swshP1.hunks[7].offset, NSO_HEADER_SIZE + 0x2818);
+  assert.equal(new DataView(swshP1.hunks[7].after.buffer).getUint32(0, true), encodeAArch64MovzImm16(23, 1));
   const swshP100 = patchSwitchNso(swshAn, 100);
-  // 1 guard cbz->nop + 4×(cmp wC, #41) = 5 hunks
-  assert.equal(swshP100.hunks.length, 5);
+  // 1 guard cbz->nop + 4×(cmp wC, #41) + 2 Dynamax (mov w23,#100 + mov w24,#1) = 7 hunks
+  assert.equal(swshP100.hunks.length, 7);
   assert.equal(new DataView(swshP100.hunks[4].after.buffer).getUint32(0, true), encodeAArch64CmpImm12(25, 41));
+  assert.equal(new DataView(swshP100.hunks[5].after.buffer).getUint32(0, true), encodeAArch64MovzImm16(23, 100));
+  assert.equal(new DataView(swshP100.hunks[6].after.buffer).getUint32(0, true), encodeAArch64MovzImm16(24, 1));
+  // 1/512 must NOT nerf Dynamax Adventures (vanilla 1/300 / 1/100)
+  const swshP512 = patchSwitchNso(swshAn, 512);
+  assert.equal(swshP512.hunks.length, 5);
 });
 
 test('Optional shiny-lock bypass: G5 NDS & 3DS unlock locks only when explicitly enabled', () => {

@@ -28,10 +28,20 @@ export interface NxRerollSite {
   label: string;
 }
 
+export interface NxDynamaxSite {
+  denomOffset: number; // `.text` offset of `ldr wD, [xBase, #imm]` loading Dynamax Adventures denominator (300)
+  denomReg: number;
+  denomInsn: number;
+  numOffset: number;   // `.text` offset of `csinc wN, wT, wzr, ne` (3 with Shiny Charm, 1 without)
+  numReg: number;
+  numInsn: number;
+}
+
 export interface NxAnalysis {
   header: NsoHeader;
   isRareColorOffset: number | null; // Offset inside `.text`
   sites: NxRerollSite[];
+  dynamaxSite?: NxDynamaxSite;      // Optional SwSh Crown Tundra Dynamax Adventures (1/300 / 1/100) site
   textSize: number;
   readyToPatch: boolean;
   warnings: string[];
@@ -52,6 +62,14 @@ export function encodeAArch64CmpImm12(reg: number, imm12: number): number {
     throw new Error(`Encodage AArch64 cmp w${reg}, #${imm12} hors bornes.`);
   }
   return (0x7100001f | ((imm12 & 0xfff) << 10) | ((reg & 31) << 5)) >>> 0;
+}
+
+// Encode AArch64 `movz wN, #imm16` (`mov wN, #imm16`) for 0 <= imm16 <= 65535
+export function encodeAArch64MovzImm16(reg: number, imm16: number): number {
+  if (reg < 0 || reg > 30 || imm16 < 0 || imm16 > 65535) {
+    throw new Error(`Encodage AArch64 mov w${reg}, #${imm16} hors bornes.`);
+  }
+  return (0x52800000 | ((imm16 & 0xffff) << 5) | (reg & 31)) >>> 0;
 }
 
 // Check whether an AArch64 instruction belongs to an `IsRareColor(id, pid)` XOR-fold prologue
@@ -541,6 +559,50 @@ function collectNxLoopHints(text: Uint8Array): string[] {
   return hints;
 }
 
+// Locate SwSh Crown Tundra Dynamax Adventures (Max Lair) shiny rate check:
+// `mov w1, #632` (Shiny Charm item ID 0x278) -> `ldr wD, [xBase, #imm]` (300) + `orr wT, wzr, #3` + `csinc wN, wT, wzr, ne`
+// verified by `cmp wD, #1` fast-path within +0x80 bytes.
+function findAArch64DynamaxAdventureSite(text: Uint8Array): NxDynamaxSite | undefined {
+  const view = new DataView(text.buffer, text.byteOffset, text.byteLength);
+  for (let off = 0; off <= text.length - 0x90; off += 4) {
+    if (view.getUint32(off, true) !== 0x52804f01) continue; // `mov w1, #632` (Shiny Charm)
+    const scanEnd = Math.min(text.length - 12, off + 0x2c);
+    for (let p = off + 0x0c; p <= scanEnd; p += 4) {
+      const wLdr = view.getUint32(p, true);
+      if (((wLdr & 0xffc00000) >>> 0) !== 0xb9400000) continue; // `ldr wD, [xBase, #imm]`
+      const denomReg = wLdr & 31;
+      if (denomReg === 31) continue;
+
+      const wOrr = view.getUint32(p + 4, true);
+      if (((wOrr & 0xffffffe0) >>> 0) !== 0x320007e0) continue; // `orr wT, wzr, #3`
+      const tmpReg = wOrr & 31;
+
+      const wCsinc = view.getUint32(p + 8, true);
+      if (((wCsinc & 0xfffffc00) >>> 0) !== 0x1a9f1400) continue; // `csinc wN, wT, wzr, ne`
+      if (((wCsinc >>> 5) & 31) !== tmpReg) continue;
+      const numReg = wCsinc & 31;
+      if (numReg === 31) continue;
+
+      // Confirm `cmp wD, #1` fast-path exists within +0x40..+0x80 bytes
+      const wantCmp1 = encodeAArch64CmpImm12(denomReg, 1);
+      const cmpEnd = Math.min(text.length - 4, p + 0x80);
+      for (let q = p + 0x20; q <= cmpEnd; q += 4) {
+        if (view.getUint32(q, true) === wantCmp1) {
+          return {
+            denomOffset: p,
+            denomReg,
+            denomInsn: wLdr,
+            numOffset: p + 8,
+            numReg,
+            numInsn: wCsinc,
+          };
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
 export function analyzeSwitchNso(nsoBytes: Uint8Array): NxAnalysis {
   const header = parseNsoHeader(nsoBytes);
   const warnings: string[] = [];
@@ -550,6 +612,7 @@ export function analyzeSwitchNso(nsoBytes: Uint8Array): NxAnalysis {
   let isRareColorOffset = isRareTargets[0] ?? null;
   const blSites = findAArch64RerollSites(text, isRareTargets);
   const inlinedSites = findAArch64InlinedRerollSites(text);
+  const dynamaxSite = findAArch64DynamaxAdventureSite(text);
 
   // Merge without duplicates (keyed by cmpOffset)
   const seenCmp = new Set<number>();
@@ -589,6 +652,7 @@ export function analyzeSwitchNso(nsoBytes: Uint8Array): NxAnalysis {
     header,
     isRareColorOffset,
     sites,
+    dynamaxSite,
     textSize: text.length,
     readyToPatch: sites.length > 0,
     warnings,
@@ -775,6 +839,46 @@ export function patchSwitchNso(
         hex: fmtWordLE(newBr),
         mnemonic: `${flipped.name} <target>`,
         comment: 'Alignement condition sur cmp wC, #R',
+      });
+    }
+  }
+
+  // SwSh Crown Tundra Dynamax Adventures (vanilla 1/300 base, 1/100 with Shiny Charm).
+  // Only boost when target is strictly better than vanilla 1/300 so high denominators never nerf Max Lair.
+  if (analysis.dynamaxSite && targetDenominator < 300) {
+    const dm = analysis.dynamaxSite;
+    const movDenom = encodeAArch64MovzImm16(dm.denomReg, targetDenominator);
+    const nsoDenomOff = NSO_HEADER_SIZE + dm.denomOffset;
+    hunks.push({
+      offset: nsoDenomOff,
+      label: `Antre Dynamax : dénominateur 1/${targetDenominator}`,
+      before: u32le(dm.denomInsn),
+      after: u32le(movDenom),
+    });
+    lines.push({
+      offset: nsoDenomOff,
+      hex: fmtWordLE(movDenom),
+      mnemonic: `mov w${dm.denomReg}, #${targetDenominator}`,
+      comment:
+        targetDenominator === 1
+          ? 'Antre Dynamax (Expéditions) : fast-path 1/1 légal (tous les Pokémon capturés shiny)'
+          : `Antre Dynamax (Expéditions) : taux 1/${targetDenominator}`,
+    });
+
+    if (targetDenominator > 1 && targetDenominator <= 100) {
+      const movNum = encodeAArch64MovzImm16(dm.numReg, 1);
+      const nsoNumOff = NSO_HEADER_SIZE + dm.numOffset;
+      hunks.push({
+        offset: nsoNumOff,
+        label: 'Antre Dynamax : numérateur exact (= 1)',
+        before: u32le(dm.numInsn),
+        after: u32le(movNum),
+      });
+      lines.push({
+        offset: nsoNumOff,
+        hex: fmtWordLE(movNum),
+        mnemonic: `mov w${dm.numReg}, #1`,
+        comment: `Probabilité exacte 1/${targetDenominator} (avec ou sans Charme Chroma)`,
       });
     }
   }
