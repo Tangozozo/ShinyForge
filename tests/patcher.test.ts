@@ -1100,6 +1100,46 @@ test('Phase 9 Switch 1: LZ4 + NSO0 parser + AArch64 IsRareColor scanner -> IPS32
   assert.equal(new DataView(plaPatch1.hunks[0].after.buffer).getUint32(0, true), 0xd503201f);
   assert.equal(plaPatch1.hunks[1].offset, NSO_HEADER_SIZE + 0x1280);
   assert.equal(new DataView(plaPatch1.hunks[1].after.buffer).getUint32(0, true), 0xd503201f);
+
+  // 4. Pokémon Sword & Shield shape: `IsRareColor` starting with unshifted `eor w8, w1, w0` (4 bytes before `eor ..., lsr #16`)
+  // called via `bl` from both Xoroshiro128+ and global-RNG loops in CoreData::Setup.
+  const swshText = new Uint8Array(0x4000);
+  const sv = new DataView(swshText.buffer);
+  const swshFn = 0x2000;
+  [
+    0x4a000028, // eor w8, w1, w0           (0x2000 <-- REAL ENTRY!)
+    0x4a484108, // eor w8, w8, w8, lsr #16  (0x2004)
+    0x12003d08, // and w8, w8, #0xffff      (0x2008)
+    0x7100411f, // cmp w8, #0x10            (0x200C)
+    0x1a9f27e0, // cset w0, lo              (0x2010)
+    0xd65f03c0, // ret                      (0x2014)
+  ].forEach((w, i) => sv.setUint32(swshFn + i * 4, w, true));
+  // Caller 1 (Xoroshiro128+): bl 0x2000; tbnz w0,#0; ldrb w8,[x19,#0x35]; add w21,w21,#1; cmp w21,w8; b.lo
+  writeAArch64Bl(swshText, 0x10a4, swshFn);
+  [0x37000b40, 0x3940d668, 0x110006b5, 0x6b0802bf, 0x54fffde3].forEach((w, i) =>
+    sv.setUint32(0x10a8 + i * 4, w, true)
+  );
+  // Caller 2 (Global RNG): bl 0x2000; tbnz w0,#0; ldrb w8,[x19,#0x35]; add w21,w21,#1; cmp w21,w8; b.lo
+  writeAArch64Bl(swshText, 0x10d4, swshFn);
+  [0x370009c0, 0x3940d668, 0x110006b5, 0x6b0802bf, 0x54fffec3].forEach((w, i) =>
+    sv.setUint32(0x10d8 + i * 4, w, true)
+  );
+  const swshNso = new Uint8Array(NSO_HEADER_SIZE + swshText.length);
+  const snv = new DataView(swshNso.buffer);
+  for (let i = 0; i < 4; i++) swshNso[i] = 'NSO0'.charCodeAt(i);
+  snv.setUint32(0x0c, 0, true);
+  snv.setUint32(0x10, NSO_HEADER_SIZE, true);
+  snv.setUint32(0x18, swshText.length, true);
+  snv.setUint32(0x60, swshText.length, true);
+  for (let i = 0; i < 20; i++) swshNso[0x40 + i] = 0xc0 + i;
+  swshNso.set(swshText, NSO_HEADER_SIZE);
+
+  const swshAn = analyzeSwitchNso(swshNso);
+  assert.equal(swshAn.readyToPatch, true);
+  assert.equal(swshAn.isRareColorOffset, swshFn);
+  assert.equal(swshAn.sites.length, 2);
+  assert.equal(swshAn.sites[0].cmpOffset, 0x10b4);
+  assert.equal(swshAn.sites[1].cmpOffset, 0x10e4);
 });
 
 test('Optional shiny-lock bypass: G5 NDS & 3DS unlock locks only when explicitly enabled', () => {

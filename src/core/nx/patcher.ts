@@ -51,9 +51,25 @@ export function encodeAArch64CmpImm12(reg: number, imm12: number): number {
   return (0x7100001f | ((imm12 & 0xfff) << 10) | ((reg & 31) << 5)) >>> 0;
 }
 
-// Locate AArch64 IsRareColor(id, pid): XOR fold (`eor w?, w?, w?, lsr #16`) + `cmp wN, #0x10` + `cset w0, lo` + `ret`
-export function findAArch64IsRareColor(text: Uint8Array): number | null {
+// Check whether an AArch64 instruction belongs to an `IsRareColor(id, pid)` XOR-fold prologue
+function isIsRareColorPrologueInsn(w: number): boolean {
+  return (
+    (w & 0xffe0fc00) === 0x4a000000 || // `eor wD, wN, wM` (unshifted, e.g. `eor w8, w1, w0` in SwSh)
+    (w & 0xffe0fc00) === 0x4a404000 || // `eor wD, wN, wM, lsr #16`
+    (w & 0xfffffc00) === 0x53003c00 || // `uxth wD, wN`
+    (w & 0xfffffc00) === 0x12003c00 || // `and wD, wN, #0xffff`
+    (w & 0xfffffc00) === 0x121c2c00 || // `and wD, wN, #0xfff0`
+    (w & 0xfffffc00) === 0x53107c00    // `lsr wD, wN, #16`
+  );
+}
+
+// Locate all standalone AArch64 IsRareColor(id, pid) routines:
+// XOR fold (`eor w?, w?, w?, lsr #16`) + `cmp wN, #0x10` + `cset w0, lo` + `ret`
+export function findAllAArch64IsRareColor(text: Uint8Array): number[] {
   const view = new DataView(text.buffer, text.byteOffset, text.byteLength);
+  const found: number[] = [];
+  const seen = new Set<number>();
+
   for (let off = 24; off <= text.length - 12; off += 4) {
     const insn = view.getUint32(off, true);
     // `cmp wN, #0x10` -> (insn & 0xfffffc1f) === 0x7100401f
@@ -77,22 +93,30 @@ export function findAArch64IsRareColor(text: Uint8Array): number | null {
     const minOff = Math.max(0, off - 40);
     for (let p = off - 4; p >= minOff; p -= 4) {
       const w = view.getUint32(p, true);
+      if (w === 0xd65f03c0) break; // stop at previous function's `ret`
       if ((w & 0xffe0fc00) === 0x4a404000) {
         entryOff = p;
       }
     }
     if (entryOff !== null) {
-      // Back up one instruction if `uxth` / `mov` precedes the first `eor`
-      if (entryOff >= 4) {
+      // Back up across up to 4 pure XOR-fold prologue instructions (e.g. SwSh `eor w8, w1, w0` at entry)
+      for (let step = 0; step < 4 && entryOff >= 4; step++) {
         const prev = view.getUint32(entryOff - 4, true);
-        if ((prev & 0xfffffc00) === 0x53003c00 || (prev & 0xfffffc00) === 0x12003c00) {
-          entryOff -= 4;
-        }
+        if (prev === 0xd65f03c0 || !isIsRareColorPrologueInsn(prev)) break;
+        entryOff -= 4;
       }
-      return entryOff;
+      if (!seen.has(entryOff)) {
+        seen.add(entryOff);
+        found.push(entryOff);
+      }
     }
   }
-  return null;
+  return found;
+}
+
+// Locate first AArch64 IsRareColor(id, pid) routine (backward-compatible helper)
+export function findAArch64IsRareColor(text: Uint8Array): number | null {
+  return findAllAArch64IsRareColor(text)[0] ?? null;
 }
 
 // Shared matcher for `add wC, wC, #1` + `cmp wC, wMax/#imm` (or reversed) + backward `b.<cond>`
@@ -165,8 +189,10 @@ function matchAArch64LoopTail(
   return null;
 }
 
-// Find all `bl <isRareOff>` callers and inspect their surrounding reroll loops
-function findAArch64RerollSites(text: Uint8Array, isRareOff: number): NxRerollSite[] {
+// Find all `bl <isRareOff>` callers (across one or more standalone IsRareColor routines)
+function findAArch64RerollSites(text: Uint8Array, isRareTargets: readonly number[]): NxRerollSite[] {
+  if (isRareTargets.length === 0) return [];
+  const targetSet = new Set(isRareTargets);
   const view = new DataView(text.buffer, text.byteOffset, text.byteLength);
   const sites: NxRerollSite[] = [];
 
@@ -175,7 +201,7 @@ function findAArch64RerollSites(text: Uint8Array, isRareOff: number): NxRerollSi
     if (((insn & 0xfc000000) >>> 0) !== 0x94000000) continue; // not `bl`
     let imm26 = insn & 0x03ffffff;
     if (imm26 & 0x02000000) imm26 -= 0x04000000;
-    if (off + imm26 * 4 !== isRareOff) continue;
+    if (!targetSet.has(off + imm26 * 4)) continue;
 
     const site = matchAArch64LoopTail(
       view,
@@ -405,8 +431,9 @@ export function analyzeSwitchNso(nsoBytes: Uint8Array): NxAnalysis {
   const warnings: string[] = [];
   const text = extractNsoTextSegment(nsoBytes, header);
 
-  let isRareColorOffset = findAArch64IsRareColor(text);
-  const blSites = isRareColorOffset !== null ? findAArch64RerollSites(text, isRareColorOffset) : [];
+  const isRareTargets = findAllAArch64IsRareColor(text);
+  let isRareColorOffset = isRareTargets[0] ?? null;
+  const blSites = findAArch64RerollSites(text, isRareTargets);
   const inlinedSites = findAArch64InlinedRerollSites(text);
 
   // Merge without duplicates (keyed by cmpOffset)
