@@ -32,6 +32,7 @@ export interface NxAnalysis {
   textSize: number;
   readyToPatch: boolean;
   warnings: string[];
+  diagnosticHints?: string[]; // Populated only when sites.length === 0 to ease calibration from browser
 }
 
 export interface NxPatchResult {
@@ -305,6 +306,100 @@ export function findAArch64InlinedRerollSites(text: Uint8Array): NxRerollSite[] 
   return sites;
 }
 
+// Compact read-only diagnostic hints collected ONLY when no reroll loop matched (for browser-only calibration)
+function collectNxLoopHints(text: Uint8Array): string[] {
+  const view = new DataView(text.buffer, text.byteOffset, text.byteLength);
+  const h = (n: number, w = 8) => (n >>> 0).toString(16).toUpperCase().padStart(w, '0');
+  const hints: string[] = [];
+  const standaloneFns = new Set<number>();
+
+  for (let off = 24; off <= text.length - 16; off += 4) {
+    const w = view.getUint32(off, true);
+    const isCmp16 = (w & 0xfffffc1f) === 0x7100401f;
+    const isCmp15 = (w & 0xfffffc1f) === 0x71003c1f;
+    const isTstFFF0 = (w & 0xfffffc1f) === 0x721c2c1f;
+    if (!isCmp16 && !isCmp15 && !isTstFFF0) continue;
+
+    let hasXor = false;
+    for (let p = Math.max(0, off - 40); p < off; p += 4) {
+      if ((view.getUint32(p, true) & 0xffe0fc00) === 0x4a404000) {
+        hasXor = true;
+        break;
+      }
+    }
+    if (!hasXor) continue;
+
+    // Detect standalone small function (ret within +24)
+    for (let k = 4; k <= 24 && off + k + 4 <= text.length; k += 4) {
+      if (view.getUint32(off + k, true) === 0xd65f03c0) {
+        for (let p = off - 4; p >= Math.max(0, off - 0x40); p -= 4) {
+          const pw = view.getUint32(p, true);
+          if (pw === 0xd65f03c0) {
+            standaloneFns.add(p + 4);
+            break;
+          }
+          if (((pw & 0xffc00000) >>> 0) === 0xa9800000) {
+            standaloneFns.add(p);
+            break;
+          }
+        }
+        break;
+      }
+    }
+
+    if (hints.length >= 4) continue;
+    // Look for backward conditional/cbz/cbnz branch wrapping `off`
+    for (let p = off + 4; p <= Math.min(text.length - 4, off + 0x90); p += 4) {
+      const b = view.getUint32(p, true);
+      if ((b & 0xff000010) !== 0x54000000 && (b & 0x7e000000) !== 0x34000000) continue;
+      let imm19 = (b >>> 5) & 0x7ffff;
+      if (imm19 & 0x40000) imm19 -= 0x80000;
+      if (imm19 >= 0) continue;
+      const target = p + imm19 * 4;
+      if (target >= off || off - target > 0x200) continue;
+      const start = Math.max(0, Math.min(off - 0x20, p - 0x30));
+      const end = Math.min(text.length - 4, Math.max(p + 8, off + 0x20));
+      const words: string[] = [];
+      for (let q = start; q <= end && words.length < 24; q += 4) {
+        words.push(h(view.getUint32(q, true)));
+      }
+      const tag = isCmp16 ? 'cmp16' : isCmp15 ? 'cmp15' : 'tstFFF0';
+      hints.push(`inlined@0x${h(off, 7)} [${tag}] back@0x${h(p, 7)}->0x${h(target, 7)} (from 0x${h(start, 7)}): ${words.join(' ')}`);
+      break;
+    }
+  }
+
+  // Also check BL callers of standalone IsRareColor functions (e.g. non-inlined SwSh)
+  if (standaloneFns.size > 0 && hints.length < 6) {
+    const callers = new Map<number, number[]>();
+    for (let off = 0; off <= text.length - 4; off += 4) {
+      const insn = view.getUint32(off, true);
+      if (((insn & 0xfc000000) >>> 0) !== 0x94000000) continue;
+      let imm26 = insn & 0x03ffffff;
+      if (imm26 & 0x02000000) imm26 -= 0x04000000;
+      const target = off + imm26 * 4;
+      if (standaloneFns.has(target)) {
+        const list = callers.get(target) ?? [];
+        list.push(off);
+        callers.set(target, list);
+      }
+    }
+    for (const [fn, list] of callers) {
+      if (hints.length >= 6) break;
+      const sample = list.slice(0, 3).map((c) => {
+        const start = Math.max(0, c - 0x10);
+        const end = Math.min(text.length - 4, c + 0x38);
+        const words: string[] = [];
+        for (let q = start; q <= end; q += 4) words.push(h(view.getUint32(q, true)));
+        return `bl@0x${h(c, 7)}(from 0x${h(start, 7)}): ${words.join(' ')}`;
+      });
+      hints.push(`fn@0x${h(fn, 7)} (${list.length} callers): ${sample.join(' | ')}`);
+    }
+  }
+
+  return hints;
+}
+
 export function analyzeSwitchNso(nsoBytes: Uint8Array): NxAnalysis {
   const header = parseNsoHeader(nsoBytes);
   const warnings: string[] = [];
@@ -337,9 +432,11 @@ export function analyzeSwitchNso(nsoBytes: Uint8Array): NxAnalysis {
       textSize: text.length,
       readyToPatch: false,
       warnings,
+      diagnosticHints: collectNxLoopHints(text),
     };
   }
 
+  const diagnosticHints = sites.length === 0 ? collectNxLoopHints(text) : undefined;
   if (sites.length === 0) {
     warnings.push(
       'IsRareColor (< 16) localisé, mais aucune boucle de relances PID compatible n’a été trouvée autour de ses appelants.'
@@ -353,6 +450,7 @@ export function analyzeSwitchNso(nsoBytes: Uint8Array): NxAnalysis {
     textSize: text.length,
     readyToPatch: sites.length > 0,
     warnings,
+    diagnosticHints,
   };
 }
 

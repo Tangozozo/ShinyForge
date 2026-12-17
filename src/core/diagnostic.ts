@@ -195,7 +195,10 @@ export function buildNxDiagnostic(analysis: NxAnalysis, sha256: string | null): 
       },
     ],
     pluginsChecked: [],
-    warnings: analysis.warnings,
+    warnings: [
+      ...analysis.warnings,
+      ...(analysis.diagnosticHints ?? []).map((hint) => `AArch64 hint: \`${hint}\``),
+    ],
   };
 }
 
