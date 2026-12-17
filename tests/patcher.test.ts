@@ -982,17 +982,17 @@ test('Phase 9 Switch 1: LZ4 + NSO0 parser + AArch64 IsRareColor scanner -> IPS32
     (w, i) => tv.setUint32(isRareOff + i * 4, w, true)
   );
 
-  // Loop 1: `bl IsRareColor; ... add w20, w20, #1; cmp w20, w21; b.lt -0x20`
+  // Loop 1: `bl IsRareColor; ... add w20, w20, #1; cmp w20, w21; b.lt -0x30` (wraps bl @ 0x1000)
   writeAArch64Bl(text, 0x1000, isRareOff);
   tv.setUint32(0x1020, 0x11000694, true); // add w20, w20, #1
   tv.setUint32(0x1024, 0x6b15029f, true); // cmp w20, w21
-  tv.setUint32(0x1028, 0x54ffff0b, true); // b.lt -32
+  tv.setUint32(0x1028, 0x54fffe8b, true); // b.lt -48 (-> 0x0FF8 < 0x1000)
 
-  // Loop 2 (reversed): `bl IsRareColor; ... add w19, w19, #1; cmp w22, w19; b.gt -0x20`
+  // Loop 2 (reversed): `bl IsRareColor; ... add w19, w19, #1; cmp w22, w19; b.gt -0x30` (wraps bl @ 0x2000)
   writeAArch64Bl(text, 0x2000, isRareOff);
   tv.setUint32(0x2020, 0x11000673, true); // add w19, w19, #1
   tv.setUint32(0x2024, 0x6b1302df, true); // cmp w22, w19
-  tv.setUint32(0x2028, 0x54ffff0c, true); // b.gt -32
+  tv.setUint32(0x2028, 0x54fffe8c, true); // b.gt -48 (-> 0x1FF8 < 0x2000)
 
   // Wrap in LZ4-compressed NSO0 container
   const compText = lz4CompressBlockSimple(text);

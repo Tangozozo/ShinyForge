@@ -493,7 +493,7 @@ test('Phase 1 Decoder (3DS ARM11 & Switch AArch64): verifies patched instruction
   tv.setUint32(0x1000, (0x94000000 | imm26) >>> 0, true);
   tv.setUint32(0x1020, 0x11000694, true); // add w20, w20, #1
   tv.setUint32(0x1024, 0x6b15029f, true); // cmp w20, w21
-  tv.setUint32(0x1028, 0x54ffff0b, true); // b.lt -32
+  tv.setUint32(0x1028, 0x54fffe8b, true); // b.lt -48 (wraps bl @ 0x1000)
   const comp = lz4CompressBlockSimple(text);
   const nso = new Uint8Array(NSO_HEADER_SIZE + comp.length);
   const nv = new DataView(nso.buffer);

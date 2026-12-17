@@ -207,8 +207,8 @@ function findAArch64RerollSites(text: Uint8Array, isRareTargets: readonly number
       view,
       text.length,
       off + 4,
-      off + 0x120,
-      null,
+      off + 0x40,
+      off, // backward branch MUST wrap `bl IsRareColor` (prevents matching unrelated trailing loops!)
       off,
       sites.length + 1,
       'Boucle PID Switch'
