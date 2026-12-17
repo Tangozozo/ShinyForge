@@ -1030,10 +1030,11 @@ test('Phase 9 Switch 1: LZ4 + NSO0 parser + AArch64 IsRareColor scanner -> IPS32
   const br2 = new DataView(p100.hunks[2].after.buffer).getUint32(0, true);
   assert.equal(br2 & 0x0f, 0x0b); // flipped from b.gt (0xC) to b.lt (0xB)
 
-  // Patch to 1/1 -> NOP on both `add wC, wC, #1`
+  // Patch to 1/1 -> NOP on `add wC, wC, #1` + `cmp wC, #1` (works even when rareTryCount == 0) + flip reversed branch
   const p1 = patchSwitchNso(analysis, 1);
-  assert.equal(p1.hunks.length, 2);
+  assert.equal(p1.hunks.length, 5); // Loop 1 (nop+cmp#1) + Loop 2 (nop+cmp#1+flip)
   assert.equal(new DataView(p1.hunks[0].after.buffer).getUint32(0, true), 0xd503201f);
+  assert.equal(new DataView(p1.hunks[1].after.buffer).getUint32(0, true), encodeAArch64CmpImm12(20, 1));
 
   // 3. Clang/LLVM inlined IsRareColor (< 16) reroll loops (Pokémon Legends: Arceus CoreData::Setup):
   // - Form B (primary Xoroshiro128+ overworld loop): `add w9,#1; cmp w9,w8; b.hs +0x1C` + `eor lsr #16` + `cmp w15,#15; b.hi -0x3C`
@@ -1095,11 +1096,15 @@ test('Phase 9 Switch 1: LZ4 + NSO0 parser + AArch64 IsRareColor scanner -> IPS32
   assert.equal(plaPatch100.hunks[1].offset, NSO_HEADER_SIZE + 0x1284);
   assert.equal(new DataView(plaPatch100.hunks[1].after.buffer).getUint32(0, true), encodeAArch64CmpImm12(21, 41));
   const plaPatch1 = patchSwitchNso(plaAn, 1);
-  assert.equal(plaPatch1.hunks.length, 2);
+  assert.equal(plaPatch1.hunks.length, 4); // 2 loops × (nop + cmp #1)
   assert.equal(plaPatch1.hunks[0].offset, NSO_HEADER_SIZE + 0x0c60);
   assert.equal(new DataView(plaPatch1.hunks[0].after.buffer).getUint32(0, true), 0xd503201f);
-  assert.equal(plaPatch1.hunks[1].offset, NSO_HEADER_SIZE + 0x1280);
-  assert.equal(new DataView(plaPatch1.hunks[1].after.buffer).getUint32(0, true), 0xd503201f);
+  assert.equal(plaPatch1.hunks[1].offset, NSO_HEADER_SIZE + 0x0c64);
+  assert.equal(new DataView(plaPatch1.hunks[1].after.buffer).getUint32(0, true), encodeAArch64CmpImm12(9, 1));
+  assert.equal(plaPatch1.hunks[2].offset, NSO_HEADER_SIZE + 0x1280);
+  assert.equal(new DataView(plaPatch1.hunks[2].after.buffer).getUint32(0, true), 0xd503201f);
+  assert.equal(plaPatch1.hunks[3].offset, NSO_HEADER_SIZE + 0x1284);
+  assert.equal(new DataView(plaPatch1.hunks[3].after.buffer).getUint32(0, true), encodeAArch64CmpImm12(21, 1));
 
   // 4. Pokémon Sword & Shield shape: `IsRareColor` starting with unshifted `eor w8, w1, w0` (4 bytes before `eor ..., lsr #16`)
   // called via `bl` from both Xoroshiro128+ and global-RNG loops in CoreData::Setup.

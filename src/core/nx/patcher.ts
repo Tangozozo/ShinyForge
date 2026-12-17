@@ -549,18 +549,35 @@ export function patchSwitchNso(
 
   for (const site of analysis.sites) {
     if (targetDenominator === 1) {
-      const nsoOff = NSO_HEADER_SIZE + site.addOffset;
+      // NOP `add wC, wC, #1` (keeps wC = 0) AND force `cmp wC, #1` so `0 < 1` holds even when
+      // vanilla `rareTryCount == 0` (e.g. Pokémon Sword/Shield without Shiny Charm).
+      const nsoAddOff = NSO_HEADER_SIZE + site.addOffset;
       hunks.push({
-        offset: nsoOff,
+        offset: nsoAddOff,
         label: `${site.label} : incrément désactivé (1/1 légal)`,
         before: u32le(site.addInsn),
         after: u32le(AARCH64_NOP),
       });
       lines.push({
-        offset: nsoOff,
+        offset: nsoAddOff,
         hex: fmtWordLE(AARCH64_NOP),
         mnemonic: 'nop',
         comment: `${site.label} : relance jusqu'à IsRareColor < 16`,
+      });
+
+      const cmpOne = encodeAArch64CmpImm12(site.counterReg, 1);
+      const nsoCmpOff = NSO_HEADER_SIZE + site.cmpOffset;
+      hunks.push({
+        offset: nsoCmpOff,
+        label: `${site.label} : cmp w${site.counterReg}, #1 (garde rareTryCount=0)`,
+        before: u32le(site.cmpInsn),
+        after: u32le(cmpOne),
+      });
+      lines.push({
+        offset: nsoCmpOff,
+        hex: fmtWordLE(cmpOne),
+        mnemonic: `cmp w${site.counterReg}, #1`,
+        comment: 'Garantit 0 < 1 même si rareTryCount == 0 (SwSh vanilla)',
       });
     } else {
       // Every rate from 1/4096 to 1/2 has 1 <= totalRolls <= 2839 <= 4095 -> exact AArch64 cmp imm12
@@ -578,32 +595,32 @@ export function patchSwitchNso(
         mnemonic: `cmp w${site.counterReg}, #${plan.totalRolls}`,
         comment: `${plan.totalRolls} tirages PID (taux ~1/${plan.actualDenominator.toFixed(1)}, < 16 intact)`,
       });
+    }
 
-      if (site.reversedCmp) {
-        const oldCond = site.branchInsn & 0x0f;
-        const flipped =
-          oldCond === 0x0c
-            ? { cond: 0x0b, name: 'b.lt' }
-            : oldCond === 0x09
-              ? { cond: 0x02, name: 'b.hs' }
-              : oldCond === 0x0d
-                ? { cond: 0x0a, name: 'b.ge' }
-                : { cond: 0x03, name: 'b.lo' };
-        const newBr = ((site.branchInsn & ~0x0f) | flipped.cond) >>> 0;
-        const nsoBrOff = NSO_HEADER_SIZE + site.branchOffset;
-        hunks.push({
-          offset: nsoBrOff,
-          label: `${site.label} : inversion branche (${flipped.name})`,
-          before: u32le(site.branchInsn),
-          after: u32le(newBr),
-        });
-        lines.push({
-          offset: nsoBrOff,
-          hex: fmtWordLE(newBr),
-          mnemonic: `${flipped.name} <target>`,
-          comment: 'Alignement condition sur cmp wC, #R',
-        });
-      }
+    if (site.reversedCmp) {
+      const oldCond = site.branchInsn & 0x0f;
+      const flipped =
+        oldCond === 0x0c
+          ? { cond: 0x0b, name: 'b.lt' }
+          : oldCond === 0x09
+            ? { cond: 0x02, name: 'b.hs' }
+            : oldCond === 0x0d
+              ? { cond: 0x0a, name: 'b.ge' }
+              : { cond: 0x03, name: 'b.lo' };
+      const newBr = ((site.branchInsn & ~0x0f) | flipped.cond) >>> 0;
+      const nsoBrOff = NSO_HEADER_SIZE + site.branchOffset;
+      hunks.push({
+        offset: nsoBrOff,
+        label: `${site.label} : inversion branche (${flipped.name})`,
+        before: u32le(site.branchInsn),
+        after: u32le(newBr),
+      });
+      lines.push({
+        offset: nsoBrOff,
+        hex: fmtWordLE(newBr),
+        mnemonic: `${flipped.name} <target>`,
+        comment: 'Alignement condition sur cmp wC, #R',
+      });
     }
   }
 
