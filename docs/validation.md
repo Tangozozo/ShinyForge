@@ -33,7 +33,7 @@
 | **G6** | Pokémon Rubis Oméga (USA Multi Rev 2) | `000400000011C400` | **Validé émulateur (`code.ips`) · Vérifié binaire** | `D8F31E313BBE2503A0D02C3CF5E5AD37AFE8505E` · `2026-12-09` | Streaming `.3ds` ExeFS + BLZ + 2 sites (`code.ips` = 26 o) | Non | Vérifier correspondance `code.bin` v1.0 vs mise à jour |
 | **G7** | Pokémon Soleil (USA Multi) | `0004000000164800` | **Validé émulateur (`code.ips`) · Vérifié binaire** | `EE95C40E484C4AD51FEE190ABE11A5B6B55365E0` · `2026-12-09` | Streaming `.3ds` ExeFS + 2 sites (`code.ips` = 26 o) | Non | Mode `1/1` déconseillé sur Pokémon shiny-locked |
 | **G7** | Pokémon Ultra-Lune (USA Multi) | `00040000001B5100` | **Vérifié binaire (`code.ips`)** | `F974B991347C2FAE5836A88A82C7FCBB9AAC9E80` · `2026-12-09` | Streaming `.3ds` ExeFS + 2 sites (`code.ips` = 26 o) | Non | Session émulateur complète bienvenue |
-| **G8–G9** | Switch 1 (`exefs/main` NSO0) | LGPE / SwSh / BDSP / PLA / SV / PLZA | **Expérimental** | *Calibrage terrain en attente* | LZ4 property tests (120) + décodeur AArch64 | Non | Calibrage terrain en attente sur vrais dumps `exefs/main` |
+| **G8–G9** | Switch 1 (`exefs/main` NSO0, jamais `.nsp`/`.xci`) | LGPE / SwSh / BDSP / PLA / SV / PLZA | **Expérimental** | *Calibrage terrain en attente* | LZ4 property tests (120) + décodeur AArch64 | Non | Calibrage terrain en attente sur vrais dumps `exefs/main` extraits de l'ExeFS |
 
 ---
 
@@ -45,8 +45,9 @@
 ---
 
 ## Contribuer une validation locale (sans jamais partager de ROM)
-Exécute le script local sur ton propre dump personnel :
+Exécute les scripts locaux sur tes propres dumps personnels (lecture seule, aucun upload) :
 ```bash
-npm run validate:rom -- chemin/vers/ma_rom.gba 100
+npm run validate:rom -- chemin/vers/ma_rom.gba 100   # Validation unitaire (SHA-1/SHA-256 + VM Thumb-1)
+npm run validate:all -- chemin/vers/dossier_roms     # Validation batch lecture seule (G2 → G7, streaming .3ds)
 ```
-Le script calcule le **SHA-1 / SHA-256** localement, patche en mémoire, exécute le stub GBA dans la VM Thumb-1 et affiche une ligne Markdown prête à être ajoutée à cette matrice via Pull Request ou Issue.
+Le script calcule le **SHA-1 / SHA-256** localement, patche en mémoire, exécute le stub dans la VM et affiche une ligne Markdown prête à être ajoutée à cette matrice via Pull Request ou Issue. Pour un dump **Switch 1 (`exefs/main`)** non reconnu, utilise le bouton **« Copier le rapport anonyme »** dans ShinyForge et ouvre une issue via le formulaire `ROM non reconnue / Compatibilité`.
