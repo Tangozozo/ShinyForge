@@ -2,6 +2,16 @@
 
 Toutes les évolutions notables de **ShinyForge** sont documentées dans ce fichier, selon le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnement sémantique ([SemVer](https://semver.org/)).
 
+## [5.1.3] — 2026-12-17
+### UX Switch (`exefs/main`) & Refonte Documentation GitHub
+- **Clarification entrée Switch (`index.html`, `src/main.ts`) :**
+  - Ajout d'une **Étape 1** explicite dans le **Guide Switch** détaillant comment extraire `exefs/main` (Ryujinx / Eden / Citron via *Extract Data → ExeFS* et Switch/Atmosphère via *nxdumptool*), quels fichiers ne pas déposer (`.nsp`, `.xci`, `romfs/`, `main.npdm`, `rtld`, `sdk`, `subsdk*`) et l'importance de la mise à jour active (`BUILD_ID`).
+  - Libellé de la zone de dépôt clarifié (`exefs/main (Switch)`).
+  - Garde-fous dédiés dans `src/main.ts` sur `.nsp`/`.xci`/`.nsz`/`.xcz` et `.npdm` affichant un message d'aide explicite au lieu de l'erreur générique de taille GBC/GBA.
+- **Refonte GitHub & synchronisation documentaire :**
+  - Mise à jour complète de `README.md`, `README.en.md`, `docs/audit_roadmap.md`, `docs/journal_technique.md` (alignement `v5.1.3`, `60/60` tests, matrice G1 → G9, guide fichiers d'entrée, arborescence réelle).
+  - Ajout de `.github/ISSUE_TEMPLATE/config.yml` (sécurité, liens utiles, désactivation des issues vides) et actualisation des templates d'issues et `AGENTS.md`.
+
 ## [5.1.2] — 2026-12-09
 ### Support complet Pokémon Boundless Black 2 (`IMWE`) & Validation Blanc 2 FR
 - **Boundless Black 2 (`src/core/plugins/nds-boundless-bw2.ts`) :**

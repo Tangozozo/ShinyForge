@@ -803,6 +803,17 @@ async function handleFile(file: File) {
   renderDiagnostic(null);
 
   try {
+    if (/\.(nsp|xci|nsz|xcz)$/i.test(file.name)) {
+      throw new Error(
+        'Fichier Switch chiffré (.nsp/.xci) non pris en charge directement : extrais le dossier ExeFS (Ryujinx / Eden : clic droit → Extract Data → ExeFS ; Switch : nxdumptool) puis dépose uniquement le fichier exefs/main (voir Guide Switch).'
+      );
+    }
+    if (/\.npdm$/i.test(file.name)) {
+      throw new Error(
+        'main.npdm est un fichier de métadonnées : dépose uniquement le fichier « main » (sans extension) situé dans le même dossier exefs/ (voir Guide Switch).'
+      );
+    }
+
     // Peek first 4 bytes to detect Switch NSO0 (`exefs/main` without extension or `.nso`)
     const magicPeek = new Uint8Array(await file.slice(0, 4).arrayBuffer());
     const looksLikeNso =

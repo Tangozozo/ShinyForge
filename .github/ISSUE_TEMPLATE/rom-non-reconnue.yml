@@ -16,14 +16,14 @@ body:
         - G3 (GBA)
         - G4 / G5 (NDS)
         - G6 / G7 (3DS)
-        - G8 / G9 (Switch 1 NSO0)
+        - G8 / G9 (Switch 1 — exefs/main NSO0)
     validations:
       required: true
   - type: input
     id: game
     attributes:
-      label: Jeu, langue & version / ROM hack
-      placeholder: "Ex. Pokémon Émeraude FR (rév. 1) ou Radical Red v4.1"
+      label: Jeu, langue & version / mise à jour / ROM hack
+      placeholder: "Ex. Pokémon Émeraude FR (rév. 1), Radical Red v4.1 ou Pokémon Écarlate v3.0.1 (exefs/main)"
     validations:
       required: true
   - type: textarea

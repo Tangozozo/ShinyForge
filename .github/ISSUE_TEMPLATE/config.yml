@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ouvrir ShinyForge (GitHub Pages)
+    url: https://tangozozo.github.io/ShinyForge/
+    about: Utiliser l'application web 100 % locale dans le navigateur.
+  - name: Matrice de validation & jeux vérifiés
+    url: https://github.com/Tangozozo/ShinyForge/blob/main/docs/validation.md
+    about: Consulter les jeux validés (émulateur / PKHeX) et les limites connues avant d'ouvrir une issue.
+  - name: Signaler une vulnérabilité de sécurité (privé)
+    url: https://github.com/Tangozozo/ShinyForge/security/advisories/new
+    about: Ne jamais ouvrir d'issue publique pour une faille de sécurité.

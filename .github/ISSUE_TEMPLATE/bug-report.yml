@@ -16,8 +16,8 @@ body:
   - type: input
     id: config
     attributes:
-      label: Code config (Settings String SF3/SF4) ou taux cible
-      placeholder: "Ex. SF3:100:nuzlocke:DUO-2026"
+      label: Code config (Settings String SF4 / SF3) ou taux cible
+      placeholder: "Ex. SF4:v1:100:nuzlocke:DUO-2026"
   - type: textarea
     id: steps
     attributes:

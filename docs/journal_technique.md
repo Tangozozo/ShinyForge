@@ -1,4 +1,4 @@
-# ShinyForge — Journal Technique & Démarche d'Ingénierie (G2 → G5)
+# ShinyForge — Journal Technique & Démarche d'Ingénierie (G1 → G9)
 
 > **Principe directeur :** 100 % vrais Pokémon shiny légaux (aucun patch visuel ni modification du seuil `< 8`), 100 % client-side dans le navigateur (`Vite + TypeScript`), sans jamais écraser les ROMs originales.
 
@@ -263,11 +263,24 @@ Suite de tests automatisés : **8 / 8 tests unitaires validés (`npm.cmd test`)*
 - **Preuves & documentation internationale :** publication de `docs/validation.md` (matrice reproductible par jeu, statut matériel réel, limites connues), de `README.en.md` (version anglaise complète) et synchronisation stricte de `docs/audit_roadmap.md`.
 - **PWA 100 % hors-ligne :** `public/manifest.webmanifest` + `public/sw.js` (cache *same-origin* uniquement, `manifest-src 'self'` dans la CSP). **58 / 58 tests verts (`v5.0.0`)**.
 
+---
 
+## 10. v5.1 — Validation Terrain, Stub GBA v6 (`Method_1`), Boundless Black 2 & UX Switch (`v5.1.0 → v5.1.3`)
 
+### 10.1 Stub GBA v6 (`Method_1` garanti + zéro freeze) & Batch 11/11 (`v5.1.0`)
+- **Problème observé sur mGBA + PKHeX :** la boucle `bl Random()` pouvait provoquer des freezes de 5–10 s en `1/1` et des VBlank splits produisant des Pokémon `Method_2` / `Method_4` sur les starters.
+- **Solution (`src/core/asm/thumb.ts`, `src/core/gba/patcher.ts`) :** remplacement par le LCG G3 inline en registres CPU (`mul r0, r2` + `add r0, r0, r3`, ~140× plus rapide), suivi d'une unique synchronisation post-VBlank (`REG_VCOUNT ∈ [162..217]`) et écriture atomique de la graine dans `gRngValue` (`0x03005D80` Émeraude / `0x03004F50` Rouge Feu).
+- **Preuves :** validé en émulateur mGBA + PKHeX sur **Pokémon Émeraude FR** (`6/6` `Method_1`, zéro freeze) et **Pokémon Rouge Feu FR** (`3/3` `Method_1`, zéro freeze) + `11/11` vrais dumps vérifiés en lecture seule via `npm run validate:all`.
 
+### 10.2 Correctifs terrain Randomizer G2/G3 (`v5.1.1`)
+- **G2 GBC (`src/core/randomizer/gb.ts`) :** terminateur `0xFF` obligatoire, unicité `(group, map)` et isolation des tables eau sur la même banque 16 Ko que l'herbe (`91` zones herbes + `62` zones eau sur Cristal FR, `0` faux positif, `0` chevauchement de hunks).
+- **G3 FRLG (`src/core/randomizer/gba.ts`) :** détection multi-langues des 3 starters du Labo du Prof. Chen via `setvar 0x4001/0x4002/0x4003`.
+- **Stress-test :** `28/28` passes sur 7 vraies ROMs (G2–G5 × 4 presets), **60 / 60 tests verts**.
 
+### 10.3 Blanc 2 FR validé & support complet *Boundless Black 2* (`v5.1.2`)
+- **Blanc 2 FR (`IRDF`, 512 Mo) :** promu en `validated-emulator` + PKHeX (`3/3` shinies légaux, zéro lag, recompression BLZ *in-place*).
+- **Boundless Black 2 (`IMWE`, `src/core/plugins/nds-boundless-bw2.ts`) :** mode `1/1` garanti par `nop` des 3 décrémentations Swan/CTRMap (`sub r6/r5, #1`) + recompression BLZ *in-place* en Worker + repatch bidirectionnel (`1/1` ↔ taux finis) + fix round-trip BLZ sur `1/512`.
 
-
-
+### 10.4 Guidage Switch `exefs/main` & Refonte GitHub (`v5.1.3`)
+- Clarification pas à pas de l'extraction de `exefs/main` (Ryujinx / Eden / Citron & Atmosphère `nxdumptool`) dans le Guide Switch (`index.html`), messages dédiés sur dépôt `.nsp`/`.xci`/`.npdm` (`src/main.ts`) et synchronisation complète de toute la vitrine GitHub (`README.md`, `README.en.md`, `CHANGELOG.md`, `docs/`, `.github/`).
 

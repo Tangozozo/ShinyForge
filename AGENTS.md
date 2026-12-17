@@ -2,7 +2,7 @@
 
 ## Workflow après chaque gros changement
 1. Vérifier avant tout commit :
-   - `node --test tests/patcher.test.ts`
+   - `node --test tests/*.test.ts`
    - `node ./node_modules/typescript/bin/tsc --noEmit`
    - `node ./node_modules/vite/bin/vite.js build`
 2. Mettre à jour la documentation technique (`README.md`, `docs/journal_technique.md`, `docs/audit_roadmap.md`) si l'architecture, les plateformes ou le nombre de tests ont changé.

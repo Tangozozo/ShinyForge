@@ -56,7 +56,7 @@
                 <path d="M12 16V4m0 0-4 4m4-4 4 4" />
                 <path d="M4 16v3h16v-3" />
               </svg>
-              <p class="drop-title">Dépose <code>.gbc</code>, <code>.gba</code>, <code>.nds</code>, <code>.3ds</code>, <code>code.bin</code> ou <code>main</code> (Switch)</p>
+              <p class="drop-title">Dépose <code>.gbc</code>, <code>.gba</code>, <code>.nds</code>, <code>.3ds</code>, <code>code.bin</code> ou <code>exefs/main</code> (Switch)</p>
               <p class="drop-sub" data-i18n="rom.dropSub">G1 → G9 (GB · GBC · GBA · NDS · 3DS · Switch 1 NSO0) — 100 % local.</p>
             </div>
 
@@ -399,13 +399,15 @@
                 </p>
               </div>
 
-              <h4>Prérequis</h4>
+              <h4>Étape 1 — Quel fichier déposer dans ShinyForge ? (Obtenir <code>exefs/main</code>)</h4>
               <ul class="guide-list">
-                <li>Le fichier <code>exefs/main</code> extrait de la <strong>même mise à jour</strong> que celle installée sur ta console ou ton émulateur (le <code>BUILD_ID</code> change à chaque mise à jour du jeu).</li>
-                <li>Une Nintendo Switch déjà configurée avec <strong>Atmosphère</strong> (via <code>exefs_patches</code>), ou un émulateur (<strong>Ryujinx / Eden / Citron</strong>).</li>
+                <li><strong>Fichier attendu :</strong> uniquement le fichier nommé <code>main</code> (sans extension) présent dans le dossier <code>exefs/</code> extrait de ton jeu. <strong>Ne dépose pas</strong> de <code>.nsp</code>, <code>.xci</code>, <code>romfs/</code>, <code>main.npdm</code>, <code>rtld</code>, <code>sdk</code> ou <code>subsdk*</code>.</li>
+                <li><strong>Depuis un émulateur (Ryujinx / Eden / Citron) :</strong> vérifie que la mise à jour du jeu est activée, fais <strong>clic droit sur le jeu → Extract Data → ExeFS</strong> (ou <em>Dump ExeFS</em>), ouvre le dossier extrait et glisse le fichier <code>main</code> dans ShinyForge.</li>
+                <li><strong>Depuis une Switch sous Atmosphère :</strong> ouvre <strong>nxdumptool</strong>, sélectionne le jeu (ou sa mise à jour installée) → <strong>ExeFS options → ExeFS section data dump</strong>, puis récupère le fichier <code>main</code> sur ta microSD.</li>
+                <li><strong>Version / mise à jour :</strong> extrais toujours <code>exefs/main</code> depuis la <strong>même mise à jour</strong> que celle lancée sur ta console ou ton émulateur (le <code>BUILD_ID</code> change à chaque patch officiel).</li>
               </ul>
 
-              <h4>Option A — Sur Nintendo Switch déjà sous Atmosphère</h4>
+              <h4>Étape 2A — Installer le patch sur Nintendo Switch (Atmosphère)</h4>
               <ol class="guide-steps">
                 <li>Éteins la console et insère la carte microSD dans ton PC (ou utilise ton accès SD habituel comme Hekate USB Tools).</li>
                 <li>À la racine de la carte microSD, ouvre (ou crée) le dossier <code>/atmosphere/exefs_patches/ShinyForge/</code>.</li>
@@ -417,7 +419,7 @@
                 <li><strong>Pour désactiver ou changer de taux :</strong> remplace simplement <code>&lt;BUILD_ID&gt;.ips</code> par un nouveau fichier, ou supprime le dossier <code>ShinyForge/</code>.</li>
               </ol>
 
-              <h4>Option B — Sur émulateur (Ryujinx / Eden / Citron)</h4>
+              <h4>Étape 2B — Installer le patch sur émulateur (Ryujinx / Eden / Citron)</h4>
               <ol class="guide-steps">
                 <li>Ouvre ton émulateur (<strong>Ryujinx</strong>, <strong>Eden</strong> ou <strong>Citron</strong>) et repère ton jeu Pokémon dans la liste.</li>
                 <li>Fais un <strong>clic droit</strong> sur le jeu → <strong>Ouvrir le répertoire des mods</strong> (<em>Open Mods Directory</em>).</li>
