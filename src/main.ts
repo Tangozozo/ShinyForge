@@ -31,7 +31,7 @@ import { buildStreamingNdsBlob } from './core/nds/streaming.ts';
 import { safeStorage } from './core/storage.ts';
 import { buildStoredZip } from './core/zip.ts';
 import { detectInitialLocale, t, type I18nKey, type Locale } from './i18n/catalog.ts';
-import { PLATFORM_CATALOG, type AppState, type PlatformKind } from './platforms/types.ts';
+import type { AppState, PlatformKind } from './platforms/types.ts';
 import { renderAsmTable, renderHexDiff, renderMetaList, renderWarningList } from './ui/inspector.ts';
 import { loadNdsOverlayTableFromSlices } from './core/nds/overlays.ts';
 import {
@@ -67,7 +67,6 @@ import {
   isRandomizerActive,
   matchRandomizerPreset,
   QUICK_PROFILES,
-  RANDO_PRESET_DESCRIPTIONS,
   RANDOMIZER_PRESETS,
   type QuickProfileId,
   type RandomizerConfig,
@@ -197,8 +196,55 @@ let activeTab: 'asm' | 'diff' | 'guide' | 'guide-nx' = 'guide';
 const workerClient = createWorkerClient(
   () => new Worker(new URL('./workers/patch.worker.ts', import.meta.url), { type: 'module' })
 );
+let currentLocale: Locale = detectInitialLocale(safeStorage.get('shinyforge-lang-manual'));
 let patchRenderSeq = 0;
 let activePatchAbort: AbortController | null = null;
+
+const tr = (key: I18nKey): string => t(currentLocale, key);
+
+const fmtDecimal = (n: number, digits: number): string =>
+  currentLocale === 'en' ? n.toFixed(digits) : n.toFixed(digits).replace('.', ',');
+
+const PROFILE_KEYS: Record<QuickProfileId, { label: I18nKey; desc: I18nKey }> = {
+  shasse: { label: 'profiles.shasse', desc: 'profiles.shasseDesc' },
+  'vanilla-plus': { label: 'profiles.vanillaPlus', desc: 'profiles.vanillaPlusDesc' },
+  nuzlocke: { label: 'profiles.nuzlocke', desc: 'profiles.nuzlockeDesc' },
+  chaos: { label: 'profiles.chaos', desc: 'profiles.chaosDesc' },
+  ironmon: { label: 'profiles.ironmon', desc: 'profiles.ironmonDesc' },
+};
+
+const RANDO_DESC_KEYS: Record<RandomizerPresetId, I18nKey> = {
+  off: 'rando.descOff',
+  qol: 'rando.descQol',
+  nuzlocke: 'rando.descNuzlocke',
+  chaos: 'rando.descChaos',
+  ironmon: 'rando.descIronmon',
+  custom: 'rando.descCustom',
+};
+
+const THRESHOLD_KEYS: Record<PlatformKind, I18nKey> = {
+  gb1: 'shiny.thresholdGb1',
+  gbc: 'shiny.thresholdGbc',
+  gba: 'shiny.thresholdGba',
+  nds: 'shiny.thresholdNds',
+  ctr: 'shiny.thresholdCtr',
+  nx: 'shiny.thresholdNx',
+};
+
+const ASM_TAB_KEYS: Record<PlatformKind, I18nKey> = {
+  gb1: 'sheet.tabAsmGb1',
+  gbc: 'sheet.tabAsmGbc',
+  gba: 'sheet.tabAsmGba',
+  nds: 'sheet.tabAsmNds',
+  ctr: 'sheet.tabAsmCtr',
+  nx: 'sheet.tabAsmNx',
+};
+
+function setGuidePaths(cls: 'guide-luma-path' | 'guide-nx-path', text: string) {
+  document.querySelectorAll<HTMLElement>(`.${cls}`).forEach((el) => {
+    el.textContent = text;
+  });
+}
 
 function setWorkerProgress(percent: number | null, label = '') {
   if (percent === null) {
@@ -207,7 +253,7 @@ function setWorkerProgress(percent: number | null, label = '') {
     return;
   }
   workerProgress.value = Math.max(0, Math.min(100, percent));
-  workerProgressLabel.textContent = label || 'Traitement en cours…';
+  workerProgressLabel.textContent = label || tr('rom.processing');
   workerProgressWrap.classList.remove('hidden');
 }
 
@@ -244,11 +290,13 @@ function syncSheetPanels() {
 }
 
 function fmtHexAddr(n: number | null, pad = 6): string {
-  return n === null ? 'Non trouvé' : `0x${n.toString(16).toUpperCase().padStart(pad, '0')}`;
+  return n === null ? tr('meta.notFound') : `0x${n.toString(16).toUpperCase().padStart(pad, '0')}`;
 }
 
 function fmtSize(n: number): string {
-  return n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} Mo` : `${(n / 1024).toFixed(0)} Ko`;
+  const mb = currentLocale === 'en' ? 'MB' : 'Mo';
+  const kb = currentLocale === 'en' ? 'KB' : 'Ko';
+  return n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} ${mb}` : `${(n / 1024).toFixed(0)} ${kb}`;
 }
 
 const MAX_GB_GBA_BYTES = 32 * 1024 * 1024;
@@ -294,7 +342,7 @@ function renderDiagnostic(report: DiagnosticReport | null) {
     frag.appendChild(li);
   }
   diagList.replaceChildren(frag);
-  btnCopyDiag.textContent = 'Copier le rapport anonyme';
+  btnCopyDiag.textContent = tr('rom.copyDiag');
   romDiagnostic.classList.remove('hidden');
 }
 
@@ -335,10 +383,11 @@ let activeQuickProfile: QuickProfileId | null = null;
 
 function getDefaultProfileDescription(): string {
   if (activeQuickProfile) {
-    const p = QUICK_PROFILES.find((x) => x.id === activeQuickProfile);
-    if (p) return `${p.label} : ${p.description}`;
+    const keys = PROFILE_KEYS[activeQuickProfile];
+    const sep = currentLocale === 'en' ? ': ' : ' : ';
+    return `${tr(keys.label)}${sep}${tr(keys.desc)}`;
   }
-  return 'Passe la souris ou clique sur un profil pour régler automatiquement le taux shiny et le randomiseur.';
+  return tr('profiles.hint');
 }
 
 function syncQuickProfileButtons(clampedDenom: number, maxDenom: number, randoCfg: RandomizerConfig) {
@@ -362,7 +411,7 @@ function syncRandoPresetButtons(cfg: RandomizerConfig) {
   document.querySelectorAll<HTMLButtonElement>('.rando-preset').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.randoPreset === active);
   });
-  randoPresetDesc.textContent = RANDO_PRESET_DESCRIPTIONS[active];
+  randoPresetDesc.textContent = tr(RANDO_DESC_KEYS[active]);
 }
 
 function updateRatePreview() {
@@ -370,54 +419,57 @@ function updateRatePreview() {
   denomInput.max = String(maxDenom);
   const raw = Number(denomInput.value);
   const clamped = Number.isFinite(raw) ? Math.max(1, Math.min(maxDenom, Math.round(raw))) : 100;
+  const pctSuffix = currentLocale === 'en' ? '%' : ' %';
 
   if (loadedKind === 'gbc') {
     const rate = computeGbcShinyThreshold(clamped);
-    actualRateEl.textContent =
-      clamped === 1 ? '1 / 1' : `1 / ${rate.actualDenominator.toFixed(1).replace('.', ',')}`;
+    actualRateEl.textContent = clamped === 1 ? '1 / 1' : `1 / ${fmtDecimal(rate.actualDenominator, 1)}`;
     rollCountEl.textContent =
-      clamped === 1 ? 'DVs shiny directs' : `Seuil ${rate.threshold16}/65536`;
+      clamped === 1
+        ? tr('shiny.directDvs')
+        : currentLocale === 'en'
+          ? `Threshold ${rate.threshold16}/65536`
+          : `Seuil ${rate.threshold16}/65536`;
     actualPctEl.textContent =
-      clamped === 1 ? '100 %' : `${rate.percent.toFixed(3).replace('.', ',')} %`;
+      clamped === 1 ? `100${pctSuffix}` : `${fmtDecimal(rate.percent, 3)}${pctSuffix}`;
     const hs = computeHuntStats(clamped === 1 ? 1 : rate.actualProbability);
-    huntStatsEl.textContent = clamped === 1 ? '1 rencontre' : `~${hs.p50} · ~${hs.p90} rencontres`;
+    huntStatsEl.textContent =
+      clamped === 1 ? tr('shiny.oneEncounter') : `~${hs.p50} · ~${hs.p90} ${tr('shiny.encounters')}`;
   } else {
     const plan = computeRerollPlan(clamped, maxDenom);
     // For 3DS ARM11, reflect the exact rotated imm12 roll count written into code.ips
     const rolls = loadedKind === 'ctr' && clamped > 1 ? encodeArmImm12(plan.totalRolls).value : plan.totalRolls;
     const prob = clamped === 1 ? 1 : 1 - Math.pow(1 - 1 / maxDenom, rolls);
-    actualRateEl.textContent =
-      clamped === 1 ? '1 / 1' : `1 / ${(1 / prob).toFixed(1).replace('.', ',')}`;
-    rollCountEl.textContent = clamped === 1 ? '∞ (garanti)' : `${rolls}`;
+    actualRateEl.textContent = clamped === 1 ? '1 / 1' : `1 / ${fmtDecimal(1 / prob, 1)}`;
+    rollCountEl.textContent = clamped === 1 ? tr('shiny.guaranteed') : `${rolls}`;
     actualPctEl.textContent =
-      clamped === 1 ? '100 %' : `${(prob * 100).toFixed(3).replace('.', ',')} %`;
+      clamped === 1 ? `100${pctSuffix}` : `${fmtDecimal(prob * 100, 3)}${pctSuffix}`;
     const hs = computeHuntStats(prob);
-    huntStatsEl.textContent = clamped === 1 ? '1 rencontre' : `~${hs.p50} · ~${hs.p90} rencontres`;
+    huntStatsEl.textContent =
+      clamped === 1 ? tr('shiny.oneEncounter') : `~${hs.p50} · ~${hs.p90} ${tr('shiny.encounters')}`;
   }
 
   safeStorage.set('shinyforge-denom', String(clamped));
 
-  // Keep threshold hint accurate for the currently loaded generation via PLATFORM_CATALOG
-  shinyThresholdHint.textContent = loadedKind
-    ? PLATFORM_CATALOG[loadedKind as PlatformKind].thresholdHint
-    : 'Seuils natifs intacts (DVs G2 · < 8 G3–G5 · < 16 G6–G9)';
+  // Keep threshold hint accurate for the currently loaded generation
+  shinyThresholdHint.textContent = loadedFile
+    ? tr(THRESHOLD_KEYS[loadedKind as PlatformKind])
+    : tr('shiny.thresholdDefault');
 
   const notes: string[] = [];
   if (clamped === 1) {
     notes.push(
-      loadedKind === 'ctr' || loadedKind === 'nx'
-        ? 'Mode 1/1 : prudence sur les Pokémon shiny-locked en G6–G9 (risque de boucle infinie si la rencontre verrouille le PID).'
-        : 'Mode 1/1 : peut induire un léger temps de calcul (~0,2 s sur GBA) lors des rencontres.'
+      loadedKind === 'ctr' || loadedKind === 'nx' ? tr('shiny.note1of1Modern') : tr('shiny.note1of1Retro')
     );
   }
   if (loadedKind === 'gba' && gbaAnalysis?.readyToPatch) {
-    notes.push('GBA : le hook CreateBoxMon préserve le seuil < 8 et la corrélation Méthode 1 ; Synchro / Joli Sourire peuvent être écrasés lors d’une relance.');
+    notes.push(tr('shiny.noteGba'));
   }
   if (loadedKind === 'ctr' && ctrAnalysis) {
-    notes.push('3DS : assure-toi que le code.bin correspond à la version installée (v1.0 vs MAJ). Le patch fixe le nombre de tirages R (il remplace le bonus Charme Chroma / Masuda au lieu de s’y additionner).');
+    notes.push(tr('shiny.noteCtr'));
   }
   if (loadedKind === 'nx' && nxAnalysis) {
-    notes.push('Switch 1 (expérimental — calibrage en attente sur dumps réels) : vérifie que exefs/main correspond exactement au Build ID de ta mise à jour.');
+    notes.push(tr('shiny.noteNx'));
   }
   rateNote.textContent = notes.join(' ');
   rateNote.classList.toggle('hidden', notes.length === 0);
@@ -446,12 +498,12 @@ function updateRatePreview() {
   if (showRando) {
     randoScope.textContent =
       loadedKind === 'gb1'
-        ? 'G1 Game Boy · Randomiseur & QoL'
+        ? tr('rando.scopeGb1')
         : loadedKind === 'gbc'
-          ? 'G2 GBC · QoL & Randomiseur'
+          ? tr('rando.scopeGbc')
           : loadedKind === 'nds'
-            ? 'G4–G5 NDS · NARC streaming'
-            : 'G3 GBA · Seed partageable';
+            ? tr('rando.scopeNds')
+            : tr('rando.scopeGba');
   }
   const randoCfg = readRandomizerConfig();
   syncRandoPresetButtons(randoCfg);
@@ -464,7 +516,7 @@ function updateRatePreview() {
     (loadedKind === 'ctr' && Boolean(ctrAnalysis?.readyToPatch));
   sourceToggles.classList.toggle('hidden', !showSources);
   if (showSources) {
-    srcWildLabel.textContent = loadedKind === 'gbc' ? 'Sauvages' : 'Rencontres & Fixes';
+    srcWildLabel.textContent = loadedKind === 'gbc' ? tr('shiny.srcWild') : tr('shiny.srcEncountersStatic');
     srcStaticWrap.classList.toggle('hidden', loadedKind !== 'gbc');
   }
 
@@ -481,13 +533,14 @@ function updateRatePreview() {
       if (isRandomizerActive(randoCfg)) {
         const rRes = applyGbRandomizer(loadedBytes, gbRandoTables, randoCfg, true);
         const parts: string[] = [];
-        if (rRes.summary.tradeEvosFixed > 0) parts.push(`${rRes.summary.tradeEvosFixed} évo(s) échange`);
-        if (rRes.summary.catchRatesRaised > 0) parts.push(`${rRes.summary.catchRatesRaised} taux capture`);
-        if (rRes.summary.wildSlotsChanged > 0) parts.push(`${rRes.summary.wildSlotsChanged} sauvages`);
+        const en = currentLocale === 'en';
+        if (rRes.summary.tradeEvosFixed > 0) parts.push(`${rRes.summary.tradeEvosFixed} ${en ? 'trade evo(s)' : 'évo(s) échange'}`);
+        if (rRes.summary.catchRatesRaised > 0) parts.push(`${rRes.summary.catchRatesRaised} ${en ? 'catch rates' : 'taux capture'}`);
+        if (rRes.summary.wildSlotsChanged > 0) parts.push(`${rRes.summary.wildSlotsChanged} ${en ? 'wilds' : 'sauvages'}`);
         randoSummary.textContent =
           parts.length > 0
-            ? `G1 actif (seed ${randoCfg.seed}) : ${parts.join(' · ')}.`
-            : 'Aucune table G1 correspondante trouvée pour ces options.';
+            ? `${en ? 'Gen 1 active' : 'G1 actif'} (seed ${randoCfg.seed})${en ? ': ' : ' : '}${parts.join(' · ')}.`
+            : tr('rando.gb1None');
         randoSummary.classList.remove('hidden');
         if (rRes.spoilerLog) btnExportSpoiler.classList.remove('hidden');
         if (rRes.hunks.length > 0) {
@@ -502,7 +555,7 @@ function updateRatePreview() {
           };
         }
       } else {
-        randoSummary.textContent = 'G1 Game Boy : sélectionne un preset (QoL, Nuzlocke, Chaos) ou une option ci-dessus.';
+        randoSummary.textContent = tr('rando.gb1Prompt');
         randoSummary.classList.remove('hidden');
       }
     } else if (loadedBytes && loadedKind === 'gba' && gbaAnalysis?.readyToPatch) {
@@ -515,18 +568,21 @@ function updateRatePreview() {
         randoHunks = rRes.hunks;
         spoilerLog = rRes.spoilerLog;
         const parts: string[] = [];
-        if (rRes.summary.tradeEvosFixed > 0) parts.push(`${rRes.summary.tradeEvosFixed} évo(s) échange`);
-        if (rRes.summary.evosRandomized > 0) parts.push(`${rRes.summary.evosRandomized} évos aléatoires`);
+        const en = currentLocale === 'en';
+        if (rRes.summary.tradeEvosFixed > 0) parts.push(`${rRes.summary.tradeEvosFixed} ${en ? 'trade evo(s)' : 'évo(s) échange'}`);
+        if (rRes.summary.evosRandomized > 0) parts.push(`${rRes.summary.evosRandomized} ${en ? 'random evos' : 'évos aléatoires'}`);
         if (rRes.summary.statsShuffled > 0) parts.push(`${rRes.summary.statsShuffled} stats`);
         if (rRes.summary.typesRandomized > 0) parts.push(`${rRes.summary.typesRandomized} types`);
         if (rRes.summary.starters.length > 0) parts.push(`${rRes.summary.starters.length} starters`);
-        if (rRes.summary.wildSlotsChanged > 0) parts.push(`${rRes.summary.wildSlotsChanged} sauvages`);
-        if (rRes.summary.trainerMonsChanged > 0) parts.push(`${rRes.summary.trainerMonsChanged} dresseurs`);
-        if (rRes.summary.abilitiesChanged > 0) parts.push(`${rRes.summary.abilitiesChanged} talents`);
+        if (rRes.summary.wildSlotsChanged > 0) parts.push(`${rRes.summary.wildSlotsChanged} ${en ? 'wilds' : 'sauvages'}`);
+        if (rRes.summary.trainerMonsChanged > 0) parts.push(`${rRes.summary.trainerMonsChanged} ${en ? 'trainers' : 'dresseurs'}`);
+        if (rRes.summary.abilitiesChanged > 0) parts.push(`${rRes.summary.abilitiesChanged} ${en ? 'abilities' : 'talents'}`);
         randoSummary.textContent =
           parts.length > 0
-            ? `Randomiseur actif (seed ${randoCfg.seed}) : ${parts.join(' · ')}. Hors légalité PKHeX.`
-            : 'Aucune table correspondante trouvée pour ces options sur cette ROM.';
+            ? en
+              ? `Randomizer active (seed ${randoCfg.seed}): ${parts.join(' · ')}. Not PKHeX legal.`
+              : `Randomiseur actif (seed ${randoCfg.seed}) : ${parts.join(' · ')}. Hors légalité PKHeX.`
+            : tr('rando.gbaNone');
         randoSummary.classList.remove('hidden');
         if (spoilerLog) btnExportSpoiler.classList.remove('hidden');
       }
@@ -559,13 +615,16 @@ function updateRatePreview() {
         randoHunks = rRes.hunks;
         spoilerLog = rRes.spoilerLog;
         const parts: string[] = [];
-        if (rRes.summary.wildSlotsChanged > 0) parts.push(`${rRes.summary.wildSlotsChanged} sauvages`);
-        if (rRes.summary.tradeEvosFixed > 0) parts.push(`${rRes.summary.tradeEvosFixed} évo(s) échange`);
-        if (rRes.summary.catchRatesRaised > 0) parts.push(`${rRes.summary.catchRatesRaised} taux capture`);
+        const en = currentLocale === 'en';
+        if (rRes.summary.wildSlotsChanged > 0) parts.push(`${rRes.summary.wildSlotsChanged} ${en ? 'wilds' : 'sauvages'}`);
+        if (rRes.summary.tradeEvosFixed > 0) parts.push(`${rRes.summary.tradeEvosFixed} ${en ? 'trade evo(s)' : 'évo(s) échange'}`);
+        if (rRes.summary.catchRatesRaised > 0) parts.push(`${rRes.summary.catchRatesRaised} ${en ? 'catch rates' : 'taux capture'}`);
         if (rRes.summary.statsShuffled > 0) parts.push(`${rRes.summary.statsShuffled} stats`);
         if (rRes.summary.typesRandomized > 0) parts.push(`${rRes.summary.typesRandomized} types`);
         if (parts.length > 0) {
-          randoSummary.textContent = `Randomiseur G2 (seed ${randoCfg.seed}) : ${parts.join(' · ')}.`;
+          randoSummary.textContent = en
+            ? `Gen 2 Randomizer (seed ${randoCfg.seed}): ${parts.join(' · ')}.`
+            : `Randomiseur G2 (seed ${randoCfg.seed}) : ${parts.join(' · ')}.`;
           randoSummary.classList.remove('hidden');
           if (spoilerLog) btnExportSpoiler.classList.remove('hidden');
         }
@@ -594,10 +653,9 @@ function updateRatePreview() {
         ndsAnalysis.arm9Compressed && (ndsAnalysis.mode !== 'inplace-counters' || boundlessNeedsBlz);
       const needAsync = needBlzArm9 || wantNdsRando;
       if (needAsync) {
+        const busyLabel = wantNdsRando ? tr('worker.ndsRando') : tr('worker.ndsBlz');
         btnExportRom.disabled = true;
-        btnExportRom.textContent = wantNdsRando
-          ? 'Patch ARM9 + NARCs en cours…'
-          : 'Recompression BLZ en cours…';
+        btnExportRom.textContent = busyLabel;
         const hdrSnap = loadedNdsHeader;
         const arm9Snap = loadedBytes;
         const anSnap = ndsAnalysis;
@@ -606,7 +664,7 @@ function updateRatePreview() {
         activePatchAbort?.abort();
         activePatchAbort = new AbortController();
         const patchSignal = activePatchAbort.signal;
-        setWorkerProgress(10, wantNdsRando ? 'Patch ARM9 + NARCs en cours…' : 'Recompression BLZ en cours…');
+        setWorkerProgress(10, busyLabel);
         const arm9Promise = needBlzArm9
             ? runInWorker(
                 {
@@ -641,15 +699,18 @@ function updateRatePreview() {
             const allHunks = rRes ? [...res.hunks, ...rRes.hunks] : res.hunks;
             if (rRes) {
               const parts: string[] = [];
-              if (rRes.summary.wildSlotsChanged > 0) parts.push(`${rRes.summary.wildSlotsChanged} sauvages`);
-              if (rRes.summary.tradeEvosFixed > 0) parts.push(`${rRes.summary.tradeEvosFixed} évo(s) échange`);
-              if (rRes.summary.catchRatesRaised > 0) parts.push(`${rRes.summary.catchRatesRaised} taux capture`);
-              if (rRes.summary.abilitiesChanged > 0) parts.push(`${rRes.summary.abilitiesChanged} talents`);
-              if (rRes.summary.trainerMonsChanged > 0) parts.push(`${rRes.summary.trainerMonsChanged} dresseurs`);
+              const en = currentLocale === 'en';
+              if (rRes.summary.wildSlotsChanged > 0) parts.push(`${rRes.summary.wildSlotsChanged} ${en ? 'wilds' : 'sauvages'}`);
+              if (rRes.summary.tradeEvosFixed > 0) parts.push(`${rRes.summary.tradeEvosFixed} ${en ? 'trade evo(s)' : 'évo(s) échange'}`);
+              if (rRes.summary.catchRatesRaised > 0) parts.push(`${rRes.summary.catchRatesRaised} ${en ? 'catch rates' : 'taux capture'}`);
+              if (rRes.summary.abilitiesChanged > 0) parts.push(`${rRes.summary.abilitiesChanged} ${en ? 'abilities' : 'talents'}`);
+              if (rRes.summary.trainerMonsChanged > 0) parts.push(`${rRes.summary.trainerMonsChanged} ${en ? 'trainers' : 'dresseurs'}`);
               randoSummary.textContent =
                 parts.length > 0
-                  ? `NDS Randomiseur (seed ${randoCfg.seed}) : ${parts.join(' · ')}.`
-                  : 'Aucune archive NARC modifiée pour ces options.';
+                  ? en
+                    ? `NDS Randomizer (seed ${randoCfg.seed}): ${parts.join(' · ')}.`
+                    : `NDS Randomiseur (seed ${randoCfg.seed}) : ${parts.join(' · ')}.`
+                  : tr('rando.ndsNone');
               randoSummary.classList.remove('hidden');
               if (rRes.spoilerLog) btnExportSpoiler.classList.remove('hidden');
             }
@@ -720,45 +781,49 @@ function applyReadyPatchUi(patch: ActivePatch | null) {
   if (patch) {
     renderPatchViews(patch);
     readyBanner.classList.remove('hidden');
+    const en = currentLocale === 'en';
     if (patch.kind === 'nx') {
       const bid = nxAnalysis?.header.buildId ?? 'BUILD_ID';
-      btnExportRom.textContent = `Télécharger ${bid.slice(0, 16)}….ips (IPS32 · Switch)`;
+      btnExportRom.textContent = `${en ? 'Download' : 'Télécharger'} ${bid.slice(0, 16)}….ips (IPS32 · Switch)`;
       btnExportRom.disabled = false;
-      btnExportIps.textContent = 'Exporter en .pchtxt (IPSwitch / Ryujinx / Eden)';
+      btnExportIps.textContent = tr('export.nxPchtxt');
       btnExportIps.disabled = !patch.pchtxt;
-      installGuideBody.textContent = `Atmosphère : copier dans /atmosphere/exefs_patches/ShinyForge/${bid}.ips. Ryujinx / Eden : clic droit → Dossier des mods → ShinyForge/exefs/${bid}.ips (ou .pchtxt). Voir l'onglet Guide Switch.`;
+      installGuideBody.textContent = en
+        ? `Atmosphère: copy to /atmosphere/exefs_patches/ShinyForge/${bid}.ips. Ryujinx / Eden: right-click → Open Mods Directory → ShinyForge/exefs/${bid}.ips (or .pchtxt). See the Switch Guide tab.`
+        : `Atmosphère : copier dans /atmosphere/exefs_patches/ShinyForge/${bid}.ips. Ryujinx / Eden : clic droit → Dossier des mods → ShinyForge/exefs/${bid}.ips (ou .pchtxt). Voir l'onglet Guide Switch.`;
     } else if (patch.kind === 'ctr') {
       const tid = ctrAnalysis?.info.titleId ? ctrAnalysis.info.titleId.toUpperCase() : 'TITLE_ID';
-      btnExportRom.textContent = 'Télécharger code.ips (Azahar / Citra / Luma3DS)';
+      btnExportRom.textContent = tr('export.ctrIps');
       btnExportRom.disabled = false;
-      btnExportIps.textContent = 'Télécharger ZIP prêt-à-extraire (SD Luma / Azahar)';
+      btnExportIps.textContent = tr('export.ctrZip');
       btnExportIps.disabled = !patch.ipsPatch;
-      installGuideBody.textContent = `Azahar / Citra : clic droit sur le jeu → Ouvrir le dossier des mods → placer code.ips dans load/mods/${tid}/code.ips. Sur 3DS (Luma3DS) : copier dans /luma/titles/${tid}/code.ips avec "Enable game patching" activé (ou décompresser le ZIP à la racine de la carte SD).`;
+      installGuideBody.textContent = en
+        ? `Azahar / Citra: right-click the game → Open Mods Location → place code.ips in load/mods/${tid}/code.ips. On 3DS (Luma3DS): copy to /luma/titles/${tid}/code.ips with "Enable game patching" enabled (or extract the ZIP at the SD card root).`
+        : `Azahar / Citra : clic droit sur le jeu → Ouvrir le dossier des mods → placer code.ips dans load/mods/${tid}/code.ips. Sur 3DS (Luma3DS) : copier dans /luma/titles/${tid}/code.ips avec "Enable game patching" activé (ou décompresser le ZIP à la racine de la carte SD).`;
     } else if (patch.kind === 'nds') {
-      btnExportRom.textContent = 'Télécharger la ROM patchée (.nds)';
+      btnExportRom.textContent = en ? 'Download patched ROM (.nds)' : 'Télécharger la ROM patchée (.nds)';
       btnExportRom.disabled = false;
-      btnExportIps.textContent = 'Exporter uniquement le patch (.ips)';
+      btnExportIps.textContent = tr('export.ipsDefault');
       btnExportIps.disabled = true;
-      installGuideBody.textContent =
-        'melonDS / DeSmuME / Delta / TWiLight Menu++ : ouvrir directement la ROM .nds téléchargée (compatible avec ta sauvegarde .sav existante).';
+      installGuideBody.textContent = tr('export.guideNds');
     } else {
       const ext = patch.kind === 'gb1' ? 'gb' : patch.kind;
-      btnExportRom.textContent = `Télécharger la ROM patchée (.${ext})`;
+      btnExportRom.textContent = en
+        ? `Download patched ROM (.${ext})`
+        : `Télécharger la ROM patchée (.${ext})`;
       btnExportRom.disabled = false;
       if (patch.ipsPatch) {
-        btnExportIps.textContent = 'Exporter uniquement le patch (.ips)';
+        btnExportIps.textContent = tr('export.ipsDefault');
         btnExportIps.disabled = false;
       } else if (patch.supportsBps) {
-        btnExportIps.textContent = 'Exporter uniquement le patch (.bps · >16 Mo)';
+        btnExportIps.textContent = tr('export.bps');
         btnExportIps.disabled = false;
       } else {
-        btnExportIps.textContent = 'Exporter uniquement le patch (.ips)';
+        btnExportIps.textContent = tr('export.ipsDefault');
         btnExportIps.disabled = true;
       }
       installGuideBody.textContent =
-        patch.kind === 'gb1' || patch.kind === 'gbc'
-          ? 'SameBoy / mGBA / BGB / Delta : ouvrir la ROM .gb/.gbc patchée, ou appliquer le .ips sur ta ROM originale avec Flips / Lunar IPS.'
-          : 'mGBA / VBA-M / Delta / flashcart : ouvrir la ROM .gba patchée, ou appliquer le .ips / .bps sur ta ROM originale avec Flips.';
+        patch.kind === 'gb1' || patch.kind === 'gbc' ? tr('export.guideGb') : tr('export.guideGba');
     }
     installGuide.classList.remove('hidden');
   } else {
@@ -772,15 +837,17 @@ function applyReadyPatchUi(patch: ActivePatch | null) {
 
 function renderPatchViews(patch: ActivePatch) {
   setAppState({ phase: 'patched', kind: patch.kind, fileName: loadedName });
+  const byteUnit = currentLocale === 'en' ? 'B' : 'o';
+  const mbLimit = currentLocale === 'en' ? '>16 MB' : '>16 Mo';
   ipsSize.textContent = patch.ipsPatch
-    ? `${patch.ipsPatch.length} o`
+    ? `${patch.ipsPatch.length} ${byteUnit}`
     : patch.supportsBps
-      ? 'BPS (>16 Mo)'
-      : 'N/A (>16 Mo)';
-  tabBtnAsm.textContent = PLATFORM_CATALOG[patch.kind].asmTabLabel;
+      ? `BPS (${mbLimit})`
+      : `N/A (${mbLimit})`;
+  tabBtnAsm.textContent = tr(ASM_TAB_KEYS[patch.kind]);
   syncSheetPanels();
   renderAsmTable(asmBody, patch.stub.lines);
-  renderHexDiff(diffBody, patch.hunks, 30);
+  renderHexDiff(diffBody, patch.hunks, 30, currentLocale);
 }
 
 async function handleFile(file: File) {
@@ -804,14 +871,10 @@ async function handleFile(file: File) {
 
   try {
     if (/\.(nsp|xci|nsz|xcz)$/i.test(file.name)) {
-      throw new Error(
-        'Fichier Switch chiffré (.nsp/.xci) non pris en charge directement : extrais le dossier ExeFS (Ryujinx / Eden : clic droit → Extract Data → ExeFS ; Switch : nxdumptool) puis dépose uniquement le fichier exefs/main (voir Guide Switch).'
-      );
+      throw new Error(tr('err.switchEncrypted'));
     }
     if (/\.npdm$/i.test(file.name)) {
-      throw new Error(
-        'main.npdm est un fichier de métadonnées : dépose uniquement le fichier « main » (sans extension) situé dans le même dossier exefs/ (voir Guide Switch).'
-      );
+      throw new Error(tr('err.switchNpdm'));
     }
 
     // Peek first 4 bytes to detect Switch NSO0 (`exefs/main` without extension or `.nso`)
@@ -828,16 +891,16 @@ async function handleFile(file: File) {
     if (looksLikeNso) {
       loadedKind = 'nx';
       if (file.size > MAX_NSO_FILE_BYTES) {
-        throw new Error(`Fichier NSO Switch trop volumineux (${fmtSize(file.size)} > 96 Mo).`);
+        throw new Error(tr('err.nsoTooBig'));
       }
       const nsoBytes = new Uint8Array(await file.arrayBuffer());
       if (!isNsoBuffer(nsoBytes)) {
-        throw new Error('Fichier NSO Switch invalide (en-tête NSO0 introuvable).');
+        throw new Error(tr('err.nsoInvalid'));
       }
       // Compute SHA-256 only if needed later; transfer buffer zero-copy to Worker (-50% peak RAM)
       const diagHashPromise = computeSha256Hex(nsoBytes.subarray(0, Math.min(nsoBytes.length, 0x4000)));
       try {
-        setWorkerProgress(10, 'Décompression LZ4 & scan AArch64…');
+        setWorkerProgress(10, tr('worker.nx'));
         nxAnalysis = await runInWorker(
           { op: 'analyze-nx', nsoBytes },
           { transfer: [nsoBytes.buffer], byteSize: nsoBytes.length }
@@ -852,16 +915,21 @@ async function handleFile(file: File) {
       }
       loadedBytes = null;
       const { header, isRareColorOffset, sites, textSize, warnings } = nxAnalysis;
-      guideNxPath.textContent = `/atmosphere/exefs_patches/ShinyForge/${header.buildId}.ips`;
+      const nxPath = `/atmosphere/exefs_patches/ShinyForge/${header.buildId}.ips`;
+      guideNxPath.textContent = nxPath;
+      setGuidePaths('guide-nx-path', nxPath);
       renderMetaRows([
-        { label: 'Console', value: 'G8–G9 · Nintendo Switch 1' },
-        { label: 'Binaire', value: `NSO0 .text (${fmtSize(textSize)} · ${header.textCompressed ? 'LZ4' : 'brut'})` },
+        { label: tr('meta.console'), value: 'G8–G9 · Nintendo Switch 1' },
+        { label: tr('meta.binary'), value: `NSO0 .text (${fmtSize(textSize)} · ${header.textCompressed ? 'LZ4' : tr('meta.raw')})` },
         { label: 'Build ID', value: header.buildId, isCode: true },
         { label: 'Patch IPS32', value: `${header.buildId}.ips`, isCode: true },
       ]);
       addrRandom.textContent = isRareColorOffset !== null ? `IsRare ${fmtHexAddr(isRareColorOffset)}` : '—';
-      addrHook.textContent = sites.length > 0 ? `${sites.length} boucle(s)` : 'Non trouvé';
-      addrFree.textContent = 'En place (IPS32)';
+      addrHook.textContent =
+        sites.length > 0
+          ? `${sites.length} ${currentLocale === 'en' ? 'loop(s)' : 'boucle(s)'}`
+          : tr('meta.notFound');
+      addrFree.textContent = `${tr('meta.inPlace')} (IPS32)`;
       renderWarnings(warnings);
       if (!nxAnalysis.readyToPatch) {
         renderDiagnostic(buildNxDiagnostic(nxAnalysis, await diagHashPromise));
@@ -885,7 +953,7 @@ async function handleFile(file: File) {
         }
       } else {
         if (file.size > MAX_3DS_CODE_BYTES) {
-          throw new Error(`Fichier code.bin trop volumineux (${fmtSize(file.size)} > 32 Mo).`);
+          throw new Error(tr('err.codeTooBig'));
         }
         const raw = new Uint8Array(await file.arrayBuffer());
         const auto = autoDecompress3dsCode(raw);
@@ -908,16 +976,21 @@ async function handleFile(file: File) {
 
       const { isRareColorOffset, sites, warnings } = ctrAnalysis;
       const tid = info.titleId ? info.titleId.toUpperCase() : 'TITLE_ID';
-      guideLumaPath.textContent = `/luma/titles/${tid}/code.ips`;
+      const lumaPath = `/luma/titles/${tid}/code.ips`;
+      guideLumaPath.textContent = lumaPath;
+      setGuidePaths('guide-luma-path', lumaPath);
       renderMetaRows([
-        { label: 'Console', value: `G${info.gen ?? '6/7'} · Nintendo 3DS` },
-        { label: 'Jeu détecté', value: info.gameName ?? info.productCode ?? 'code.bin' },
+        { label: tr('meta.console'), value: `G${info.gen ?? '6/7'} · Nintendo 3DS` },
+        { label: tr('meta.game'), value: info.gameName ?? info.productCode ?? 'code.bin' },
         { label: 'Title ID', value: tid, isCode: true },
-        { label: 'Dossier mod', value: `load/mods/${tid}/code.ips`, isCode: true },
+        { label: tr('meta.modFolder'), value: `load/mods/${tid}/code.ips`, isCode: true },
       ]);
       addrRandom.textContent = isRareColorOffset !== null ? `IsRare ${fmtHexAddr(isRareColorOffset)}` : '—';
-      addrHook.textContent = sites.length > 0 ? `${sites.length} boucle(s)` : 'Non trouvé';
-      addrFree.textContent = 'En place (code.ips)';
+      addrHook.textContent =
+        sites.length > 0
+          ? `${sites.length} ${currentLocale === 'en' ? 'loop(s)' : 'boucle(s)'}`
+          : tr('meta.notFound');
+      addrFree.textContent = `${tr('meta.inPlace')} (code.ips)`;
       renderWarnings(warnings);
       if (!ctrAnalysis.readyToPatch) {
         renderDiagnostic(buildCtrDiagnostic(ctrAnalysis, await computeSha256Hex(codeDec)));
@@ -927,7 +1000,7 @@ async function handleFile(file: File) {
       const hdrBuf = new Uint8Array(await file.slice(0, 0x200).arrayBuffer());
       const header = parseNdsHeader(hdrBuf, file.size);
       if (header.arm9Size > MAX_NDS_ARM9_BYTES) {
-        throw new Error(`Binaire ARM9 NDS trop volumineux (${fmtSize(header.arm9Size)} > 16 Mo).`);
+        throw new Error(tr('err.ndsArm9TooBig'));
       }
       const arm9Buf = new Uint8Array(
         await file.slice(header.arm9Offset, header.arm9Offset + header.arm9Size).arrayBuffer()
@@ -935,7 +1008,7 @@ async function handleFile(file: File) {
       loadedNdsHeader = hdrBuf;
       loadedBytes = arm9Buf;
       try {
-        setWorkerProgress(10, 'Analyse ARM9 & décompression BLZ…');
+        setWorkerProgress(10, tr('worker.ndsAnalyze'));
         ndsAnalysis = await runInWorker(
           { op: 'analyze-nds', header, arm9Raw: arm9Buf },
           { byteSize: arm9Buf.length }
@@ -957,13 +1030,21 @@ async function handleFile(file: File) {
 
       const { arm9Compressed, isShinyOffset, officialHook, rerollSites, pluginMatch, warnings } = ndsAnalysis;
       const metaRows = [
-        { label: 'Console', value: `G${header.gen ?? '4/5'} · Nintendo DS` },
-        { label: 'Jeu détecté', value: header.gameName ?? header.title },
-        { label: 'ARM9', value: `${arm9Compressed ? 'BLZ compressé' : 'Non compressé'} (${fmtSize(header.arm9Size)})` },
-        { label: 'Taille ROM', value: fmtSize(header.sizeBytes) },
+        { label: tr('meta.console'), value: `G${header.gen ?? '4/5'} · Nintendo DS` },
+        { label: tr('meta.game'), value: header.gameName ?? header.title },
+        {
+          label: 'ARM9',
+          value: `${arm9Compressed ? tr('meta.compressed') : tr('meta.uncompressed')} (${fmtSize(header.arm9Size)})`,
+        },
+        { label: tr('meta.romSize'), value: fmtSize(header.sizeBytes) },
       ];
       if (pluginMatch) metaRows.push({ label: 'Plugin', value: pluginMatch.pluginName });
-      if (overlayCount > 0) metaRows.push({ label: 'Overlays Y9', value: `${overlayCount} indexé(s)` });
+      if (overlayCount > 0) {
+        metaRows.push({
+          label: 'Overlays Y9',
+          value: `${overlayCount} ${currentLocale === 'en' ? 'indexed' : 'indexé(s)'}`,
+        });
+      }
       renderMetaRows(metaRows);
       addrRandom.textContent = officialHook
         ? fmtHexAddr(officialHook.rngAddr, 8)
@@ -973,11 +1054,11 @@ async function handleFile(file: File) {
       addrHook.textContent = officialHook
         ? fmtHexAddr(officialHook.hookDecompOffset)
         : rerollSites.length > 0
-          ? `${rerollSites.length} compteurs`
-          : 'Non trouvé';
+          ? `${rerollSites.length} ${currentLocale === 'en' ? 'counters' : 'compteurs'}`
+          : tr('meta.notFound');
       addrFree.textContent = officialHook
-        ? `${fmtHexAddr(officialHook.caveDecompOffset)} (${officialHook.caveSize} o)`
-        : 'En place (BLZ)';
+        ? `${fmtHexAddr(officialHook.caveDecompOffset)} (${officialHook.caveSize} ${currentLocale === 'en' ? 'B' : 'o'})`
+        : `${tr('meta.inPlace')} (BLZ)`;
 
       renderWarnings(warnings);
       if (!ndsAnalysis.readyToPatch) {
@@ -985,7 +1066,7 @@ async function handleFile(file: File) {
       }
     } else {
       if (file.size > MAX_GB_GBA_BYTES) {
-        throw new Error(`Fichier trop volumineux pour une ROM GBC/GBA (${fmtSize(file.size)} > 32 Mo).`);
+        throw new Error(tr('err.gbTooBig'));
       }
       const bytes = new Uint8Array(await file.arrayBuffer());
       loadedBytes = bytes;
@@ -1002,29 +1083,32 @@ async function handleFile(file: File) {
           applyRandomizerPresetToUi('qol');
         }
         renderMetaRows([
-          { label: 'Console', value: 'G1 · Game Boy (Randomiseur & QoL)' },
-          { label: 'Jeu détecté', value: detectedGb1.gameName },
-          { label: 'Tables G1', value: `${gbRandoTables.tradeEvoOffsets.length} évo(s) · ${gbRandoTables.wildBlockOffsets.length} zone(s)` },
-          { label: 'Taille', value: fmtSize(detectedGb1.sizeBytes) },
+          { label: tr('meta.console'), value: tr('rando.scopeGb1') },
+          { label: tr('meta.game'), value: detectedGb1.gameName },
+          {
+            label: currentLocale === 'en' ? 'Gen 1 Tables' : 'Tables G1',
+            value: `${gbRandoTables.tradeEvoOffsets.length} ${currentLocale === 'en' ? 'evo(s)' : 'évo(s)'} · ${gbRandoTables.wildBlockOffsets.length} ${currentLocale === 'en' ? 'area(s)' : 'zone(s)'}`,
+          },
+          { label: tr('meta.size'), value: fmtSize(detectedGb1.sizeBytes) },
         ]);
         addrRandom.textContent = 'N/A (G1)';
-        addrHook.textContent = `${gbRandoTables.wildBlockOffsets.length} zones`;
-        addrFree.textContent = 'En place';
+        addrHook.textContent = `${gbRandoTables.wildBlockOffsets.length} ${currentLocale === 'en' ? 'areas' : 'zones'}`;
+        addrFree.textContent = tr('meta.inPlace');
         renderWarnings([]);
       } else if (loadedKind === 'gbc') {
         gbcAnalysis = analyzeGbcRom(bytes);
         gbRandoTables = scanGbcGen2Tables(bytes);
         const { header, randomCpuAddr, sites, warnings } = gbcAnalysis;
         renderMetaRows([
-          { label: 'Console', value: 'G2 · Game Boy Color' },
-          { label: 'Jeu détecté', value: header.gameName ?? header.title },
-          { label: 'Sites DVs', value: `${sites.length} hook(s)` },
-          { label: 'Taille', value: fmtSize(header.sizeBytes) },
+          { label: tr('meta.console'), value: 'G2 · Game Boy Color' },
+          { label: tr('meta.game'), value: header.gameName ?? header.title },
+          { label: tr('meta.dvSites'), value: `${sites.length} hook(s)` },
+          { label: tr('meta.size'), value: fmtSize(header.sizeBytes) },
         ]);
         addrRandom.textContent =
-          randomCpuAddr !== null ? `$${randomCpuAddr.toString(16).toUpperCase().padStart(4, '0')}` : 'Non trouvé';
-        addrHook.textContent = sites.length > 0 ? fmtHexAddr(sites[0].offset) : 'Non trouvé';
-        addrFree.textContent = sites.length > 0 ? fmtHexAddr(sites[0].freeSpaceOffset) : 'Non trouvé';
+          randomCpuAddr !== null ? `$${randomCpuAddr.toString(16).toUpperCase().padStart(4, '0')}` : tr('meta.notFound');
+        addrHook.textContent = sites.length > 0 ? fmtHexAddr(sites[0].offset) : tr('meta.notFound');
+        addrFree.textContent = sites.length > 0 ? fmtHexAddr(sites[0].freeSpaceOffset) : tr('meta.notFound');
         renderWarnings(warnings);
         if (!gbcAnalysis.readyToPatch) {
           renderDiagnostic(buildGbcDiagnostic(gbcAnalysis, await computeSha256Hex(bytes)));
@@ -1034,10 +1118,10 @@ async function handleFile(file: File) {
         gbaRandoTables = scanGbaRandomizerTables(bytes, gbaAnalysis.header.gameCode);
         const { header, randomOffset, hookOffset, freeSpaceOffset, pluginMatch, warnings } = gbaAnalysis;
         const metaRows = [
-          { label: 'Console', value: 'G3 · Game Boy Advance' },
-          { label: 'Jeu détecté', value: header.gameName ?? header.title },
+          { label: tr('meta.console'), value: 'G3 · Game Boy Advance' },
+          { label: tr('meta.game'), value: header.gameName ?? header.title },
           { label: 'Game Code', value: `${header.gameCode} · ${header.region} (v1.${header.version})` },
-          { label: 'Taille', value: fmtSize(header.sizeBytes) },
+          { label: tr('meta.size'), value: fmtSize(header.sizeBytes) },
         ];
         if (pluginMatch) metaRows.push({ label: 'Plugin', value: pluginMatch.pluginName });
         renderMetaRows(metaRows);
@@ -1065,19 +1149,22 @@ async function handleFile(file: File) {
   updateRatePreview();
 }
 
-let currentLocale: Locale = detectInitialLocale(safeStorage.get('shinyforge-lang'));
-
-function applyLocale(locale: Locale) {
+function applyLocale(locale: Locale, persist = false) {
   currentLocale = locale;
   document.documentElement.lang = locale;
+  document.title = t(locale, 'page.title');
+  dropzone.setAttribute('aria-label', t(locale, 'rom.dropAria'));
   btnLang.textContent = t(locale, 'lang.switch');
   document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
     const key = el.dataset.i18n as I18nKey | undefined;
     if (key) el.textContent = t(locale, key);
   });
+  document.querySelectorAll<HTMLElement>('[data-lang]').forEach((el) => {
+    el.classList.toggle('hidden', el.dataset.lang !== locale);
+  });
   const isDark = document.documentElement.dataset.theme === 'dark';
   btnTheme.textContent = t(locale, isDark ? 'theme.toLight' : 'theme.toDark');
-  safeStorage.set('shinyforge-lang', locale);
+  if (persist) safeStorage.set('shinyforge-lang-manual', locale);
 }
 
 function applyTheme(dark: boolean) {
@@ -1093,10 +1180,18 @@ const initialDark =
     ? savedTheme === 'dark'
     : (window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
 applyTheme(initialDark);
-applyLocale(currentLocale);
+// Auto-detect from browser settings without locking localStorage until user clicks manually
+applyLocale(currentLocale, false);
+
+window.addEventListener('languagechange', () => {
+  if (safeStorage.get('shinyforge-lang-manual') !== null) return;
+  applyLocale(detectInitialLocale(null), false);
+  updateRatePreview();
+});
 
 btnLang.addEventListener('click', () => {
-  applyLocale(currentLocale === 'fr' ? 'en' : 'fr');
+  applyLocale(currentLocale === 'fr' ? 'en' : 'fr', true);
+  updateRatePreview();
 });
 
 btnTheme.addEventListener('click', () => {
@@ -1108,9 +1203,9 @@ btnCopyDiag.addEventListener('click', async () => {
   const md = formatDiagnosticMarkdown(currentDiagnostic);
   try {
     await navigator.clipboard.writeText(md);
-    btnCopyDiag.textContent = 'Rapport copié ✓';
+    btnCopyDiag.textContent = tr('rom.diagCopied');
   } catch {
-    btnCopyDiag.textContent = 'Copie bloquée par le navigateur';
+    btnCopyDiag.textContent = tr('rom.diagBlocked');
   }
 });
 
@@ -1158,7 +1253,9 @@ document.querySelectorAll<HTMLButtonElement>('.profile-btn').forEach((btn) => {
   const profile = QUICK_PROFILES.find((p) => p.id === id);
   if (!profile) return;
   const preview = () => {
-    profileDesc.textContent = `${profile.label} : ${profile.description}`;
+    const keys = PROFILE_KEYS[profile.id];
+    const sep = currentLocale === 'en' ? ': ' : ' : ';
+    profileDesc.textContent = `${tr(keys.label)}${sep}${tr(keys.desc)}`;
   };
   const restore = () => {
     profileDesc.textContent = getDefaultProfileDescription();
@@ -1181,12 +1278,12 @@ btnCopyCfg.addEventListener('click', async () => {
   const shareUrl = `${window.location.origin}${window.location.pathname}#cfg=${encodeURIComponent(code)}`;
   try {
     await navigator.clipboard.writeText(shareUrl);
-    btnCopyCfg.textContent = 'Lien config copié ✓';
+    btnCopyCfg.textContent = tr('profiles.cfgCopied');
     setTimeout(() => {
-      btnCopyCfg.textContent = 'Copier code config';
+      btnCopyCfg.textContent = tr('profiles.copyCfg');
     }, 2000);
   } catch {
-    profileDesc.textContent = `Code config : ${code}`;
+    profileDesc.textContent = `${currentLocale === 'en' ? 'Config code: ' : 'Code config : '}${code}`;
   }
 });
 
@@ -1213,11 +1310,14 @@ function applyImportedSettings(raw: string): { denom: number; seed: string } {
 }
 
 btnImportCfg.addEventListener('click', () => {
-  const input = window.prompt('Colle un code ou lien ShinyForge (ex. SF4:v1:100:nuzlocke:SHINY-2026) :');
+  const input = window.prompt(tr('profiles.importPrompt'));
   if (!input) return;
   try {
     const { denom, seed } = applyImportedSettings(input);
-    profileDesc.textContent = `Config importée ✓ (seed ${seed}, taux 1/${denom}).`;
+    profileDesc.textContent =
+      currentLocale === 'en'
+        ? `Config imported ✓ (seed ${seed}, odds 1/${denom}).`
+        : `Config importée ✓ (seed ${seed}, taux 1/${denom}).`;
   } catch (err) {
     profileDesc.textContent = err instanceof Error ? err.message : String(err);
   }
@@ -1227,10 +1327,10 @@ document.querySelectorAll<HTMLButtonElement>('.rando-preset').forEach((btn) => {
   const id = btn.dataset.randoPreset as RandomizerPresetId | undefined;
   if (!id) return;
   const preview = () => {
-    randoPresetDesc.textContent = RANDO_PRESET_DESCRIPTIONS[id];
+    randoPresetDesc.textContent = tr(RANDO_DESC_KEYS[id]);
   };
   const restore = () => {
-    randoPresetDesc.textContent = RANDO_PRESET_DESCRIPTIONS[matchRandomizerPreset(readRandomizerConfig())];
+    randoPresetDesc.textContent = tr(RANDO_DESC_KEYS[matchRandomizerPreset(readRandomizerConfig())]);
   };
   btn.addEventListener('mouseenter', preview);
   btn.addEventListener('focus', preview);
@@ -1357,11 +1457,15 @@ btnExportIps.addEventListener('click', () => {
   if (!currentPatch) return;
   if (currentPatch.kind === 'ctr' && currentPatch.ipsPatch) {
     const tid = ctrAnalysis?.info.titleId ? ctrAnalysis.info.titleId.toUpperCase() : 'TITLE_ID';
-    const readme = new TextEncoder().encode(
-      `ShinyForge — Patch 3DS (1/${Math.round(currentPatch.targetDenominator)})\n` +
-        `Luma3DS (carte SD) : extraire luma/titles/${tid}/code.ips à la racine de la SD et activer "Enable game patching".\n` +
-        `Azahar / Citra : copier code.ips dans le dossier mods du jeu (load/mods/${tid}/code.ips).\n`
-    );
+    const readmeText =
+      currentLocale === 'en'
+        ? `ShinyForge — 3DS Patch (1/${Math.round(currentPatch.targetDenominator)})\n` +
+          `Luma3DS (SD card): extract luma/titles/${tid}/code.ips to the SD root and enable "Enable game patching".\n` +
+          `Azahar / Citra: copy code.ips into the game mods folder (load/mods/${tid}/code.ips).\n`
+        : `ShinyForge — Patch 3DS (1/${Math.round(currentPatch.targetDenominator)})\n` +
+          `Luma3DS (carte SD) : extraire luma/titles/${tid}/code.ips à la racine de la SD et activer "Enable game patching".\n` +
+          `Azahar / Citra : copier code.ips dans le dossier mods du jeu (load/mods/${tid}/code.ips).\n`;
+    const readme = new TextEncoder().encode(readmeText);
     const zip = buildStoredZip([
       { path: `luma/titles/${tid}/code.ips`, data: currentPatch.ipsPatch },
       { path: `load/mods/${tid}/code.ips`, data: currentPatch.ipsPatch },
@@ -1404,7 +1508,10 @@ if (Number.isFinite(savedDenom) && savedDenom >= 1 && savedDenom <= 8192) {
 if (window.location.hash.startsWith('#cfg=')) {
   try {
     const { denom, seed } = applyImportedSettings(window.location.hash);
-    profileDesc.textContent = `Lien partagé chargé ✓ (seed ${seed}, taux 1/${denom}).`;
+    profileDesc.textContent =
+      currentLocale === 'en'
+        ? `Shared link loaded ✓ (seed ${seed}, odds 1/${denom}).`
+        : `Lien partagé chargé ✓ (seed ${seed}, taux 1/${denom}).`;
   } catch {
     updateRatePreview();
   }

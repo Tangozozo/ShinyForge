@@ -2,11 +2,13 @@
 
 import type { AsmLine } from '../core/asm/thumb.ts';
 import type { PatchHunk } from '../core/ips.ts';
+import type { Locale } from '../i18n/catalog.ts';
 
-function fmtBytes(bytes: Uint8Array): string {
+function fmtBytes(bytes: Uint8Array, locale: Locale): string {
   const max = 24;
   const shown = Array.from(bytes.subarray(0, max), (b) => b.toString(16).padStart(2, '0')).join(' ');
-  return bytes.length > max ? `${shown} … (+${bytes.length - max} o)` : shown;
+  const unit = locale === 'en' ? 'B' : 'o';
+  return bytes.length > max ? `${shown} … (+${bytes.length - max} ${unit})` : shown;
 }
 
 export function renderMetaList(
@@ -72,9 +74,15 @@ export function renderAsmTable(tbody: HTMLElement, lines: readonly AsmLine[]): v
   tbody.replaceChildren(frag);
 }
 
-export function renderHexDiff(container: HTMLElement, hunks: readonly PatchHunk[], maxShow = 30): void {
+export function renderHexDiff(
+  container: HTMLElement,
+  hunks: readonly PatchHunk[],
+  maxShow = 30,
+  locale: Locale = 'fr'
+): void {
   const frag = document.createDocumentFragment();
   const shown = hunks.slice(0, maxShow);
+  const bytesWord = locale === 'en' ? 'bytes' : 'octets';
   for (const hunk of shown) {
     const sec = document.createElement('div');
     sec.className = 'diff-section';
@@ -83,21 +91,24 @@ export function renderHexDiff(container: HTMLElement, hunks: readonly PatchHunk[
     const span = document.createElement('span');
     span.textContent = hunk.label;
     const code = document.createElement('code');
-    code.textContent = `0x${hunk.offset.toString(16).toUpperCase().padStart(6, '0')} · ${hunk.after.length} octets`;
+    code.textContent = `0x${hunk.offset.toString(16).toUpperCase().padStart(6, '0')} · ${hunk.after.length} ${bytesWord}`;
     hdr.append(span, code);
     const del = document.createElement('div');
     del.className = 'diff-line diff-del';
-    del.textContent = `- ${fmtBytes(hunk.before)}`;
+    del.textContent = `- ${fmtBytes(hunk.before, locale)}`;
     const add = document.createElement('div');
     add.className = 'diff-line diff-add';
-    add.textContent = `+ ${fmtBytes(hunk.after)}`;
+    add.textContent = `+ ${fmtBytes(hunk.after, locale)}`;
     sec.append(hdr, del, add);
     frag.appendChild(sec);
   }
   if (hunks.length > maxShow) {
     const more = document.createElement('p');
     more.className = 'rate-note';
-    more.textContent = `… et ${hunks.length - maxShow} autres blocs modifiés (Randomiseur).`;
+    more.textContent =
+      locale === 'en'
+        ? `… and ${hunks.length - maxShow} more modified blocks (Randomizer).`
+        : `… et ${hunks.length - maxShow} autres blocs modifiés (Randomiseur).`;
     frag.appendChild(more);
   }
   container.replaceChildren(frag);

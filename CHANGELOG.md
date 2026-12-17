@@ -4,6 +4,9 @@ Toutes les évolutions notables de **ShinyForge** sont documentées dans ce fich
 
 ## [5.1.3] — 2026-12-17
 ### UX Switch (`exefs/main`) & Refonte Documentation GitHub
+- **Version anglaise complète & détection automatique navigateur (`src/i18n/catalog.ts`, `index.html`, `src/main.ts`, `src/ui/inspector.ts`) :**
+  - Détection automatique via `navigator.languages` (sans verrouiller `localStorage` au démarrage, avec suivi en direct de `languagechange` tant que l'utilisateur ne clique pas manuellement sur `FR / EN`).
+  - Traduction complète de toute l'interface, des profils, options du randomiseur, résumés/erreurs dynamiques, inspecteur Hex Diff et des guides complets **3DS (Luma / Azahar)** et **Switch (Atmosphère / Ryujinx / Eden)** (zéro `innerHTML`).
 - **Clarification entrée Switch (`index.html`, `src/main.ts`) :**
   - Ajout d'une **Étape 1** explicite dans le **Guide Switch** détaillant comment extraire `exefs/main` (Ryujinx / Eden / Citron via *Extract Data → ExeFS* et Switch/Atmosphère via *nxdumptool*), quels fichiers ne pas déposer (`.nsp`, `.xci`, `romfs/`, `main.npdm`, `rtld`, `sdk`, `subsdk*`) et l'importance de la mise à jour active (`BUILD_ID`).
   - Libellé de la zone de dépôt clarifié (`exefs/main (Switch)`).

@@ -25,11 +25,11 @@
         </div>
 
         <nav class="gen-nav" aria-label="Générations">
-          <span class="gen-item is-active" id="nav-g2">G1–G2 GB/C</span>
-          <span class="gen-item is-active" id="nav-g3">G3 GBA</span>
-          <span class="gen-item is-active" id="nav-g45">G4–G5 NDS</span>
-          <span class="gen-item is-active" id="nav-g67">G6–G7 3DS</span>
-          <span class="gen-item is-active" id="nav-g89">G8–G9 Switch (exp.)</span>
+          <span class="gen-item is-active" id="nav-g2" data-i18n="nav.g12">G1–G2 GB/C</span>
+          <span class="gen-item is-active" id="nav-g3" data-i18n="nav.g3">G3 GBA</span>
+          <span class="gen-item is-active" id="nav-g45" data-i18n="nav.g45">G4–G5 NDS</span>
+          <span class="gen-item is-active" id="nav-g67" data-i18n="nav.g67">G6–G7 3DS</span>
+          <span class="gen-item is-active" id="nav-g89" data-i18n="nav.g89">G8–G9 Switch (exp.)</span>
         </nav>
 
         <div class="topbar-actions">
@@ -56,13 +56,13 @@
                 <path d="M12 16V4m0 0-4 4m4-4 4 4" />
                 <path d="M4 16v3h16v-3" />
               </svg>
-              <p class="drop-title">Dépose <code>.gbc</code>, <code>.gba</code>, <code>.nds</code>, <code>.3ds</code>, <code>code.bin</code> ou <code>exefs/main</code> (Switch)</p>
+              <p class="drop-title"><span data-i18n="rom.dropPrefix">Dépose </span><code>.gbc</code>, <code>.gba</code>, <code>.nds</code>, <code>.3ds</code>, <code>code.bin</code><span data-i18n="rom.dropOr"> ou </span><code>exefs/main</code> (Switch)</p>
               <p class="drop-sub" data-i18n="rom.dropSub">G1 → G9 (GB · GBC · GBA · NDS · 3DS · Switch 1 NSO0) — 100 % local.</p>
             </div>
 
             <dl id="rom-meta" class="meta-list hidden"></dl>
             <div id="worker-progress-wrap" class="progress-wrap hidden" role="status" aria-live="polite">
-              <span id="worker-progress-label" class="progress-label">Traitement en cours…</span>
+              <span id="worker-progress-label" class="progress-label" data-i18n="rom.processing">Traitement en cours…</span>
               <progress id="worker-progress" max="100" value="0"></progress>
             </div>
             <div id="rom-warnings" class="notice-warn hidden" role="alert"></div>
@@ -148,8 +148,8 @@
             <label id="unlock-locks-wrap" class="lock-toggle hidden">
               <input type="checkbox" id="chk-unlock-locks" />
               <span>
-                <strong>Lever les shiny-locks</strong> (G5 / 3DS)
-                <small>Débloque les légendaires verrouillés (hors légalité PKHeX / HOME)</small>
+                <strong data-i18n="shiny.unlockTitle">Lever les shiny-locks</strong><span data-i18n="shiny.unlockScope"> (G5 / 3DS)</span>
+                <small data-i18n="shiny.unlockSub">Débloque les légendaires verrouillés (hors légalité PKHeX / HOME)</small>
               </span>
             </label>
           </section>
@@ -157,7 +157,7 @@
           <section id="rando-block" class="block hidden">
             <div class="block-head">
               <h2 data-i18n="rando.title">Randomiseur &amp; QoL</h2>
-              <span id="rando-scope" class="hint-inline">G1–G3 · Seed partageable</span>
+              <span id="rando-scope" class="hint-inline" data-i18n="rando.scopeDefault">G1–G5 · Seed partageable</span>
             </div>
 
             <div class="presets presets-6" role="group" aria-label="Presets Randomiseur">
@@ -166,63 +166,63 @@
               <button type="button" class="preset rando-preset" data-rando-preset="nuzlocke">Nuzlocke</button>
               <button type="button" class="preset rando-preset" data-rando-preset="chaos">Chaos</button>
               <button type="button" class="preset rando-preset" data-rando-preset="ironmon">IronMON</button>
-              <button type="button" class="preset rando-preset" id="btn-rando-custom" data-rando-preset="custom">Perso</button>
+              <button type="button" class="preset rando-preset" id="btn-rando-custom" data-rando-preset="custom" data-i18n="rando.customBtn">Perso</button>
             </div>
-            <p id="rando-preset-desc" class="preset-desc" aria-live="polite">
-              Aucune modification de rencontres ou d’évolutions — relances shiny conformes aux seuils natifs uniquement.
+            <p id="rando-preset-desc" class="preset-desc" aria-live="polite" data-i18n="rando.descOff">
+              Aucune modification de rencontres ou d’évolutions — taux shiny uniquement (100 % légal PKHeX).
             </p>
 
             <div class="rando-seed-row">
               <input id="rando-seed" type="text" maxlength="32" value="SHINY-2026" aria-label="Seed du randomiseur" />
-              <button type="button" id="btn-rando-seed" class="btn-diag-copy">Nouvelle seed</button>
+              <button type="button" id="btn-rando-seed" class="btn-diag-copy" data-i18n="rando.newSeed">Nouvelle seed</button>
             </div>
 
             <details id="rando-details" class="install-guide">
-              <summary>Options détaillées</summary>
+              <summary data-i18n="rando.detailsSummary">Options détaillées</summary>
               <div class="rando-fields">
-                <label class="rando-chk"><input type="checkbox" id="chk-rando-trade-evo" /> Supprimer évolutions par échange / beauté</label>
+                <label class="rando-chk"><input type="checkbox" id="chk-rando-trade-evo" /> <span data-i18n="rando.tradeEvo">Supprimer évolutions par échange / beauté</span></label>
                 <label class="rando-sel">
-                  <span>Starters</span>
+                  <span data-i18n="rando.starters">Starters</span>
                   <select id="sel-rando-starters">
-                    <option value="off">Inchangés</option>
-                    <option value="three-stage">3 stades d'évolution</option>
-                    <option value="random">Aléatoire pur</option>
+                    <option value="off" data-i18n="rando.optOff">Inchangés</option>
+                    <option value="three-stage" data-i18n="rando.optThreeStage">3 stades d'évolution</option>
+                    <option value="random" data-i18n="rando.optRandom">Aléatoire pur</option>
                   </select>
                 </label>
                 <label class="rando-sel">
-                  <span>Sauvages</span>
+                  <span data-i18n="rando.wilds">Sauvages</span>
                   <select id="sel-rando-wilds">
-                    <option value="off">Inchangés</option>
-                    <option value="similar-bst">Puissance similaire (BST)</option>
-                    <option value="random">Aléatoire pur</option>
+                    <option value="off" data-i18n="rando.optOff">Inchangés</option>
+                    <option value="similar-bst" data-i18n="rando.optSimilarBst">Puissance similaire (BST)</option>
+                    <option value="random" data-i18n="rando.optRandom">Aléatoire pur</option>
                   </select>
                 </label>
-                <label class="rando-chk"><input type="checkbox" id="chk-rando-no-leg" checked /> Exclure les légendaires des sauvages</label>
+                <label class="rando-chk"><input type="checkbox" id="chk-rando-no-leg" checked /> <span data-i18n="rando.noLeg">Exclure les légendaires des sauvages</span></label>
                 <label class="rando-sel">
-                  <span>Dresseurs</span>
+                  <span data-i18n="rando.trainers">Dresseurs</span>
                   <select id="sel-rando-trainers">
-                    <option value="off">Inchangés</option>
-                    <option value="similar-bst">Puissance similaire (BST)</option>
-                    <option value="random">Aléatoire pur</option>
+                    <option value="off" data-i18n="rando.optOff">Inchangés</option>
+                    <option value="similar-bst" data-i18n="rando.optSimilarBst">Puissance similaire (BST)</option>
+                    <option value="random" data-i18n="rando.optRandom">Aléatoire pur</option>
                   </select>
                 </label>
                 <label class="rando-sel">
-                  <span>Boost niv. dresseurs (%)</span>
+                  <span data-i18n="rando.boost">Boost niv. dresseurs (%)</span>
                   <input id="num-rando-boost" type="number" min="0" max="50" step="5" value="0" />
                 </label>
                 <label class="rando-sel">
-                  <span>Taux capture min.</span>
+                  <span data-i18n="rando.catch">Taux capture min.</span>
                   <input id="num-rando-catch" type="number" min="0" max="255" step="5" value="0" />
                 </label>
-                <label class="rando-chk"><input type="checkbox" id="chk-rando-abilities" /> Talents aléatoires (sans Garde Mystik / Absentéisme)</label>
-                <label class="rando-chk"><input type="checkbox" id="chk-rando-stats" /> Mélanger les stats de base (BST conservé)</label>
-                <label class="rando-chk"><input type="checkbox" id="chk-rando-types" /> Types aléatoires</label>
-                <label class="rando-chk"><input type="checkbox" id="chk-rando-evos" /> Évolutions aléatoires (G3–G5)</label>
+                <label class="rando-chk"><input type="checkbox" id="chk-rando-abilities" /> <span data-i18n="rando.abilities">Talents aléatoires (sans Garde Mystik / Absentéisme)</span></label>
+                <label class="rando-chk"><input type="checkbox" id="chk-rando-stats" /> <span data-i18n="rando.stats">Mélanger les stats de base (BST conservé)</span></label>
+                <label class="rando-chk"><input type="checkbox" id="chk-rando-types" /> <span data-i18n="rando.types">Types aléatoires</span></label>
+                <label class="rando-chk"><input type="checkbox" id="chk-rando-evos" /> <span data-i18n="rando.evos">Évolutions aléatoires (G3–G5)</span></label>
               </div>
             </details>
 
             <p id="rando-summary" class="rate-note hidden" aria-live="polite"></p>
-            <button type="button" id="btn-export-spoiler" class="btn-secondary hidden">
+            <button type="button" id="btn-export-spoiler" class="btn-secondary hidden" data-i18n="rando.spoilerBtn">
               Télécharger le Spoiler Log (.txt)
             </button>
           </section>
@@ -232,16 +232,16 @@
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
                 <polyline points="20 6 9 17 4 12" />
               </svg>
-              <span>Votre ROM est prête à être téléchargée.</span>
+              <span data-i18n="export.ready">Votre ROM / patch est prêt à être téléchargé.</span>
             </p>
-            <button type="button" id="btn-export-rom" class="btn-primary" disabled>
+            <button type="button" id="btn-export-rom" class="btn-primary" data-i18n="export.romDefault" disabled>
               Télécharger la ROM patchée (.gba)
             </button>
-            <button type="button" id="btn-export-ips" class="btn-secondary" disabled>
+            <button type="button" id="btn-export-ips" class="btn-secondary" data-i18n="export.ipsDefault" disabled>
               Exporter uniquement le patch (.ips)
             </button>
             <details id="install-guide" class="install-guide hidden">
-              <summary>Guide d'installation</summary>
+              <summary data-i18n="export.installSummary">Guide d'installation</summary>
               <p id="install-guide-body"></p>
             </details>
           </section>
@@ -249,22 +249,22 @@
 
         <details class="sheet-drawer">
           <summary class="sheet-drawer-summary">
-            <span>Guides d'installation (3DS / Switch) &amp; Inspecteur technique (ASM / Diff Hex)</span>
-            <span class="hint-inline">Optionnel · Avancé</span>
+            <span data-i18n="sheet.summary">Guides d'installation (3DS / Switch) &amp; Inspecteur technique (ASM / Diff Hex)</span>
+            <span class="hint-inline" data-i18n="sheet.optional">Optionnel · Avancé</span>
           </summary>
           <section class="sheet">
           <div class="sheet-bar">
             <div class="tabs" role="tablist">
-              <button type="button" class="tab is-active" data-tab="guide" role="tab" aria-selected="true">
+              <button type="button" class="tab is-active" data-tab="guide" role="tab" aria-selected="true" data-i18n="sheet.tabGuide3ds">
                 Guide 3DS (Luma)
               </button>
-              <button type="button" class="tab" data-tab="guide-nx" role="tab" aria-selected="false">
+              <button type="button" class="tab" data-tab="guide-nx" role="tab" aria-selected="false" data-i18n="sheet.tabGuideNx">
                 Guide Switch
               </button>
-              <button type="button" class="tab" id="tab-btn-asm" data-tab="asm" role="tab" aria-selected="false">
+              <button type="button" class="tab" id="tab-btn-asm" data-tab="asm" role="tab" aria-selected="false" data-i18n="sheet.tabAsmDefault">
                 Routine ASM Injectée
               </button>
-              <button type="button" class="tab" data-tab="diff" role="tab" aria-selected="false">
+              <button type="button" class="tab" data-tab="diff" role="tab" aria-selected="false" data-i18n="sheet.tabDiff">
                 Diff Hexadécimal
               </button>
             </div>
@@ -272,15 +272,15 @@
             <div class="addr-inline">
               <span>PRNG <code id="addr-random">—</code></span>
               <span>Hook <code id="addr-hook">—</code></span>
-              <span>Libre <code id="addr-free">—</code></span>
+              <span><span data-i18n="sheet.free">Libre</span> <code id="addr-free">—</code></span>
               <span>IPS <code id="ips-size">—</code></span>
             </div>
           </div>
 
           <div id="inspector-empty" class="sheet-empty hidden">
-            <p class="empty-lead">Aucune ROM analysée.</p>
-            <p class="empty-sub">
-              Dépose une ROM <code>.gbc</code> ou <code>.gba</code> à gauche pour inspecter le désassemblage et le diff binaire avant téléchargement.
+            <p class="empty-lead" data-i18n="sheet.emptyLead">Aucune ROM analysée.</p>
+            <p class="empty-sub" data-i18n="sheet.emptySub">
+              Dépose une ROM à gauche pour inspecter le désassemblage et le diff binaire avant téléchargement.
             </p>
           </div>
 
@@ -288,10 +288,10 @@
             <table class="asm-table">
               <thead>
                 <tr>
-                  <th>Offset</th>
-                  <th>Octets</th>
-                  <th>Instruction</th>
-                  <th>Commentaire</th>
+                  <th data-i18n="sheet.colOffset">Offset</th>
+                  <th data-i18n="sheet.colBytes">Octets</th>
+                  <th data-i18n="sheet.colInsn">Instruction</th>
+                  <th data-i18n="sheet.colComment">Commentaire</th>
                 </tr>
               </thead>
               <tbody id="asm-body"></tbody>
@@ -303,7 +303,7 @@
           </div>
 
           <div id="tab-guide" class="sheet-scroll">
-            <article class="guide-sheet">
+            <article class="guide-sheet" data-lang="fr">
               <h3>Installer un patch <code>code.ips</code> sur Nintendo 3DS (Luma3DS)</h3>
               <p class="guide-intro">
                 Ce guide explique uniquement comment activer un patch ShinyForge sur une console
@@ -334,7 +334,7 @@
                 <li><strong>Éteins complètement</strong> ta Nintendo 3DS, retire sa carte SD et insère-la dans ton PC.</li>
                 <li>À la racine de la carte SD, ouvre le dossier <code>/luma/titles/</code> (crée les dossiers <code>luma</code> puis <code>titles</code> s’ils n’existent pas).</li>
                 <li>Crée un sous-dossier portant exactement le <strong>Title ID</strong> de ton jeu (voir tableau ci-dessous) et copie-y ton fichier renommé exactement <code>code.ips</code> :
-                  <div class="guide-path"><code id="guide-luma-path">/luma/titles/&lt;TITLE_ID&gt;/code.ips</code></div>
+                  <div class="guide-path"><code id="guide-luma-path" class="guide-luma-path">/luma/titles/&lt;TITLE_ID&gt;/code.ips</code></div>
                 </li>
                 <li>Éjecte proprement la carte SD et remets-la dans la 3DS.</li>
                 <li><strong>Maintiens le bouton <code>SELECT</code> enfoncé</strong> tout en allumant la 3DS pour ouvrir le menu de configuration Luma3DS.</li>
@@ -378,10 +378,85 @@
                 </tbody>
               </table>
             </article>
+
+            <article class="guide-sheet hidden" data-lang="en">
+              <h3>Install a <code>code.ips</code> patch on Nintendo 3DS (Luma3DS / Azahar / Citra)</h3>
+              <p class="guide-intro">
+                This guide explains how to activate a ShinyForge patch on a console
+                <strong>already running Luma3DS</strong> or on a 3DS emulator. It never modifies system files.
+              </p>
+
+              <div class="guide-safe" role="note">
+                <strong>Zero brick risk · 100% reversible</strong>
+                <p>
+                  The patch never touches your 3DS SysNAND or your save file. It is a ~30-byte file placed on the SD card
+                  that Luma applies in RAM at launch. To revert everything, simply delete <code>code.ips</code>.
+                </p>
+              </div>
+
+              <h4>Prerequisites</h4>
+              <ul class="guide-list">
+                <li>A Nintendo 3DS already set up with <strong>Luma3DS</strong>, or an emulator (<strong>Azahar / Citra</strong>).</li>
+                <li>Access to your console’s <strong>SD card</strong> (SD reader on PC).</li>
+                <li>
+                  The <code>code.ips</code> generated by ShinyForge from the <strong>exact same version</strong> as your game
+                  (if a <code>v1.1–v1.5</code> update is installed, the input <code>code.bin</code> must come from that update).
+                </li>
+              </ul>
+
+              <h4>Option A — On Nintendo 3DS (Luma3DS)</h4>
+              <ol class="guide-steps">
+                <li><strong>Power off</strong> your Nintendo 3DS, remove its SD card, and insert it into your PC.</li>
+                <li>At the root of the SD card, open <code>/luma/titles/</code> (create <code>luma</code> then <code>titles</code> if missing), or simply extract the <strong>SD-ready ZIP</strong> exported by ShinyForge at the SD root.</li>
+                <li>Create a subfolder named after your game’s exact <strong>Title ID</strong> (see table below) and copy your file named exactly <code>code.ips</code>:
+                  <div class="guide-path"><code class="guide-luma-path">/luma/titles/&lt;TITLE_ID&gt;/code.ips</code></div>
+                </li>
+                <li>Safely eject the SD card and put it back into your 3DS.</li>
+                <li><strong>Hold <code>SELECT</code></strong> while powering on the 3DS to open the Luma3DS configuration menu.</li>
+                <li>Enable <strong><code>Enable game patching</code></strong> with <code>A</code> so it shows <code>(x)</code>. <em>Leave all other options unchanged.</em></li>
+                <li>Press <strong><code>START</code></strong> to save and boot normally.</li>
+                <li>Launch your Pokémon game: the new shiny rate is immediately active on your existing save.</li>
+              </ol>
+
+              <h4>Option B — On Emulator (Azahar / Citra — PC &amp; Mobile)</h4>
+              <ol class="guide-steps">
+                <li>Open <strong>Azahar</strong> (or Citra) and find your Pokémon game in the list.</li>
+                <li><strong>Right-click</strong> the game → <strong>Open Mods Location</strong>.</li>
+                <li>Inside the opened folder (<code>load/mods/&lt;TITLE_ID&gt;/</code>), paste the downloaded file named exactly <code>code.ips</code>.</li>
+                <li>Make sure no conflicting <code>code.ips</code> is in that folder, then launch the game: the patch applies in RAM automatically.</li>
+              </ol>
+
+              <h4>Disable or change the rate</h4>
+              <p class="guide-intro">
+                To change rates, simply overwrite <code>code.ips</code> with the new file. To restore vanilla odds, delete
+                <code>code.ips</code> from your mods folder / SD card (or uncheck <code>Enable game patching</code> on 3DS).
+              </p>
+
+              <h4>Official Title IDs (Pokémon 3DS)</h4>
+              <table class="asm-table guide-table">
+                <thead>
+                  <tr>
+                    <th>Game</th>
+                    <th>Title ID</th>
+                    <th>Luma3DS (SD) / Azahar (mods) Path</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td>Pokémon X</td><td><code>0004000000055D00</code></td><td><code>/luma/titles/0004000000055D00/code.ips</code></td></tr>
+                  <tr><td>Pokémon Y</td><td><code>0004000000055E00</code></td><td><code>/luma/titles/0004000000055E00/code.ips</code></td></tr>
+                  <tr><td>Pokémon Omega Ruby</td><td><code>000400000011C400</code></td><td><code>/luma/titles/000400000011C400/code.ips</code></td></tr>
+                  <tr><td>Pokémon Alpha Sapphire</td><td><code>000400000011C500</code></td><td><code>/luma/titles/000400000011C500/code.ips</code></td></tr>
+                  <tr><td>Pokémon Sun</td><td><code>0004000000164800</code></td><td><code>/luma/titles/0004000000164800/code.ips</code></td></tr>
+                  <tr><td>Pokémon Moon</td><td><code>0004000000175E00</code></td><td><code>/luma/titles/0004000000175E00/code.ips</code></td></tr>
+                  <tr><td>Pokémon Ultra Sun</td><td><code>00040000001B5000</code></td><td><code>/luma/titles/00040000001B5000/code.ips</code></td></tr>
+                  <tr><td>Pokémon Ultra Moon</td><td><code>00040000001B5100</code></td><td><code>/luma/titles/00040000001B5100/code.ips</code></td></tr>
+                </tbody>
+              </table>
+            </article>
           </div>
 
           <div id="tab-guide-nx" class="sheet-scroll hidden">
-            <article class="guide-sheet">
+            <article class="guide-sheet" data-lang="fr">
               <h3>Installer un patch <code>&lt;BUILD_ID&gt;.ips</code> sur Nintendo Switch 1 (Atmosphère / Ryujinx / Eden)</h3>
               <p class="guide-intro">
                 Ce guide explique comment activer un patch ShinyForge (<strong>IPS32</strong> ou <code>.pchtxt</code>) généré à partir du fichier
@@ -412,7 +487,7 @@
                 <li>Éteins la console et insère la carte microSD dans ton PC (ou utilise ton accès SD habituel comme Hekate USB Tools).</li>
                 <li>À la racine de la carte microSD, ouvre (ou crée) le dossier <code>/atmosphere/exefs_patches/ShinyForge/</code>.</li>
                 <li>Copie-y le fichier <strong>IPS32</strong> téléchargé depuis ShinyForge en conservant <strong>exactement</strong> son nom <code>&lt;BUILD_ID&gt;.ips</code> (Atmosphère lit nativement les <code>.ips</code> dans <code>exefs_patches</code> ; n’utilise pas <code>.pchtxt</code> directement sur Switch sans IPSwitch) :
-                  <div class="guide-path"><code id="guide-nx-path">/atmosphere/exefs_patches/ShinyForge/&lt;BUILD_ID&gt;.ips</code></div>
+                  <div class="guide-path"><code id="guide-nx-path" class="guide-nx-path">/atmosphere/exefs_patches/ShinyForge/&lt;BUILD_ID&gt;.ips</code></div>
                 </li>
                 <li>Éjecte proprement la microSD, remets-la dans la Switch et démarre sous Atmosphère.</li>
                 <li>Lance ton jeu Pokémon : Atmosphère applique automatiquement le patch en RAM dès que le <code>BUILD_ID</code> correspond à ta version installée.</li>
@@ -449,6 +524,77 @@
                   <tr><td>Pokémon Écarlate</td><td><code>0100A3D008C5C000</code></td><td><code>mods/contents/0100A3D008C5C000/ShinyForge/exefs/</code></td></tr>
                   <tr><td>Pokémon Violet</td><td><code>01008F6008C5E000</code></td><td><code>mods/contents/01008F6008C5E000/ShinyForge/exefs/</code></td></tr>
                   <tr><td>Légendes Pokémon : Z-A</td><td><code>0100F43008C44000</code></td><td><code>mods/contents/0100F43008C44000/ShinyForge/exefs/</code></td></tr>
+                </tbody>
+              </table>
+            </article>
+
+            <article class="guide-sheet hidden" data-lang="en">
+              <h3>Install a <code>&lt;BUILD_ID&gt;.ips</code> patch on Nintendo Switch 1 (Atmosphère / Ryujinx / Eden)</h3>
+              <p class="guide-intro">
+                This guide explains how to extract <code>exefs/main</code> and activate a ShinyForge patch
+                (<strong>IPS32</strong> or <code>.pchtxt</code> — never uses <code>.xci</code>/<code>.nsp</code> or keys)
+                on a Switch <strong>already running Atmosphère</strong> or on a Switch emulator.
+              </p>
+
+              <div class="guide-safe" role="note">
+                <strong>Zero brick risk · 100% reversible · Offline use recommended</strong>
+                <p>
+                  The patch never modifies internal memory (SysNAND/emuMMC) or your save file. It is a tiny file applied
+                  in RAM by Atmosphère or your emulator at game launch. To revert to vanilla odds, simply delete the
+                  <code>.ips</code> or <code>.pchtxt</code> file. Avoid using patched games in online competitive play, GTS, or Pokémon HOME.
+                </p>
+              </div>
+
+              <h4>Step 1 — Which file to drop into ShinyForge (Extract <code>exefs/main</code>)</h4>
+              <ul class="guide-list">
+                <li><strong>Expected file:</strong> only the extensionless file named <code>main</code> inside your game’s extracted <code>exefs/</code> folder. <strong>Do not drop</strong> <code>.nsp</code>, <code>.xci</code>, <code>romfs/</code>, <code>main.npdm</code>, <code>rtld</code>, <code>sdk</code>, or <code>subsdk*</code>.</li>
+                <li><strong>On an emulator (Ryujinx / Eden / Citron):</strong> make sure your game update is enabled, <strong>right-click the game → Extract Data → ExeFS</strong> (or <em>Dump ExeFS</em>), open the output folder, and drop the <code>main</code> file into ShinyForge.</li>
+                <li><strong>On a Switch running Atmosphère:</strong> open <strong>nxdumptool</strong>, select your game (or installed update) → <strong>ExeFS options → ExeFS section data dump</strong>, then copy the <code>main</code> file from your microSD.</li>
+                <li><strong>Game update / version:</strong> always extract <code>exefs/main</code> from the <strong>exact same update</strong> you launch (the <code>BUILD_ID</code> changes with every official update).</li>
+              </ul>
+
+              <h4>Step 2A — Install the patch on Nintendo Switch (Atmosphère)</h4>
+              <ol class="guide-steps">
+                <li>Power off your Switch and insert the microSD into your PC (or use Hekate USB Tools).</li>
+                <li>At the root of the microSD, open (or create) <code>/atmosphere/exefs_patches/ShinyForge/</code>.</li>
+                <li>Copy the downloaded <strong>IPS32</strong> file keeping its <strong>exact</strong> name <code>&lt;BUILD_ID&gt;.ips</code> (Atmosphère loads <code>.ips</code> natively in <code>exefs_patches</code>; do not place <code>.pchtxt</code> directly on Switch without IPSwitch):
+                  <div class="guide-path"><code class="guide-nx-path">/atmosphere/exefs_patches/ShinyForge/&lt;BUILD_ID&gt;.ips</code></div>
+                </li>
+                <li>Safely eject the microSD, put it back in your Switch, and boot Atmosphère.</li>
+                <li>Launch your Pokémon game: Atmosphère applies the patch in RAM automatically whenever the <code>BUILD_ID</code> matches.</li>
+                <li><strong>To disable or change rates:</strong> replace <code>&lt;BUILD_ID&gt;.ips</code> with a new file or delete the <code>ShinyForge/</code> folder.</li>
+              </ol>
+
+              <h4>Step 2B — Install the patch on Emulator (Ryujinx / Eden / Citron)</h4>
+              <ol class="guide-steps">
+                <li>Open your emulator (<strong>Ryujinx</strong>, <strong>Eden</strong>, or <strong>Citron</strong>) and locate your Pokémon game.</li>
+                <li><strong>Right-click</strong> the game → <strong>Open Mods Directory</strong>.</li>
+                <li>Create the subfolder <code>ShinyForge/exefs/</code> inside the opened folder (full path: <code>mods/contents/&lt;TITLE_ID&gt;/ShinyForge/exefs/</code>).</li>
+                <li>Copy either <strong><code>&lt;BUILD_ID&gt;.ips</code></strong> (recommended, universal) or <strong><code>&lt;BUILD_ID&gt;.pchtxt</code></strong> into it.</li>
+                <li><strong>Right-click</strong> the game → <strong>Manage Mods / Properties</strong> and verify that <strong>ShinyForge</strong> is enabled.</li>
+                <li>Launch the game: the new shiny rate applies immediately to your existing save.</li>
+              </ol>
+
+              <h4>Official Title IDs (Pokémon Switch 1)</h4>
+              <table class="asm-table guide-table">
+                <thead>
+                  <tr>
+                    <th>Game</th>
+                    <th>Title ID</th>
+                    <th>Mods Folder (Ryujinx / Eden)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td>Pokémon: Let’s Go, Pikachu!</td><td><code>010003F003A34000</code></td><td><code>mods/contents/010003F003A34000/ShinyForge/exefs/</code></td></tr>
+                  <tr><td>Pokémon: Let’s Go, Eevee!</td><td><code>0100187003A36000</code></td><td><code>mods/contents/0100187003A36000/ShinyForge/exefs/</code></td></tr>
+                  <tr><td>Pokémon Sword</td><td><code>0100ABF008968000</code></td><td><code>mods/contents/0100ABF008968000/ShinyForge/exefs/</code></td></tr>
+                  <tr><td>Pokémon Shield</td><td><code>01008DB008C2C000</code></td><td><code>mods/contents/01008DB008C2C000/ShinyForge/exefs/</code></td></tr>
+                  <tr><td>Pokémon Brilliant Diamond</td><td><code>0100000011D90000</code></td><td><code>mods/contents/0100000011D90000/ShinyForge/exefs/</code></td></tr>
+                  <tr><td>Pokémon Shining Pearl</td><td><code>010018E011D92000</code></td><td><code>mods/contents/010018E011D92000/ShinyForge/exefs/</code></td></tr>
+                  <tr><td>Pokémon Legends: Arceus</td><td><code>01001F5010DFA000</code></td><td><code>mods/contents/01001F5010DFA000/ShinyForge/exefs/</code></td></tr>
+                  <tr><td>Pokémon Scarlet</td><td><code>0100A3D008C5C000</code></td><td><code>mods/contents/0100A3D008C5C000/ShinyForge/exefs/</code></td></tr>
+                  <tr><td>Pokémon Violet</td><td><code>01008F6008C5E000</code></td><td><code>mods/contents/01008F6008C5E000/ShinyForge/exefs/</code></td></tr>
+                  <tr><td>Pokémon Legends: Z-A</td><td><code>0100F43008C44000</code></td><td><code>mods/contents/0100F43008C44000/ShinyForge/exefs/</code></td></tr>
                 </tbody>
               </table>
             </article>

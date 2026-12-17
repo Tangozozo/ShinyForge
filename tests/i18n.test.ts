@@ -28,12 +28,19 @@ test('Phase 8 i18n: FR and EN dictionaries have exact key parity and every index
   }
 });
 
-test('Phase 8 UX & Motion: detectInitialLocale & prefers-reduced-motion media query', () => {
+test('Phase 8 UX & Motion: detectInitialLocale (single + navigator.languages), bilingual guides & prefers-reduced-motion', () => {
   assert.equal(detectInitialLocale('en', 'fr-FR'), 'en');
   assert.equal(detectInitialLocale('fr', 'en-US'), 'fr');
   assert.equal(detectInitialLocale(null, 'fr-CA'), 'fr');
   assert.equal(detectInitialLocale(null, 'en-US'), 'en');
   assert.equal(detectInitialLocale(null, 'ja-JP'), 'en');
+  assert.equal(detectInitialLocale(null, ['en-GB', 'fr-FR']), 'en');
+  assert.equal(detectInitialLocale(null, ['de-DE', 'fr-CH', 'en-US']), 'fr');
+  assert.equal(detectInitialLocale(null, ['es-ES', 'ja-JP']), 'en');
+
+  const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
+  assert.equal((html.match(/data-lang="fr"/g) ?? []).length, 2, 'Expected FR 3DS & Switch guides');
+  assert.equal((html.match(/data-lang="en"/g) ?? []).length, 2, 'Expected EN 3DS & Switch guides');
 
   const css = readFileSync(join(ROOT, 'src', 'style.css'), 'utf8');
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
