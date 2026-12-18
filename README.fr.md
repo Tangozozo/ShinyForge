@@ -36,7 +36,7 @@
 | **G4** | **NDS** — DPPl, HGSS | `.nds` *(streaming `File.slice`)* | Hook `BoxPokemon_InitWith` + `*gSaveData → TrainerInfo` + BLZ *in-place* + Randomiseur NARC | `.nds` | **Validé émulateur** *(Platine FR, SoulSilver FR)* |
 | **G5** | **NDS** — N/B, N2/B2 (+ *Boundless Black 2*, *Drayano*) | `.nds` *(streaming `File.slice`)* | Hook `CalcPID` (genre + talent préservés) + BLZ *in-place* + CRC-16 `0x15E` + Randomiseur NARC | `.nds` | **Validé émulateur + PKHeX** *(Blanc FR, Blanc 2 FR)* · vérifié *(Boundless B2)* |
 | **G6–G7** | **3DS** — X/Y, ROSA, S/L, US/UL | `.3ds` décrypté ou `code.bin` | Patch ARM11 en place de `CoreData::Setup` & `CreateEgg` (`IsRareColor < 16` intact) | `code.ips` (26–30 o) + **ZIP SD** | **Validé émulateur** *(X, ROSA, Soleil)* · vérifié *(Ultra-Lune)* |
-| **G8–G9** | **Switch 1** — LGPE, SwSh, BDSP, PLA, SV, PLZA | **`exefs/main`** *(NSO0 extrait, pas `.nsp`/`.xci`)* | Décompression LZ4 + scan AArch64 `IsRareColor < 16` & boucles PID en place | `<BUILD_ID>.ips` (IPS32) + `.pchtxt` | **Expérimental** *(tests unitaires & décodeur verts · calibrage terrain en attente)* |
+| **G8–G9** | **Switch 1** — LGPE, SwSh, BDSP, PLA, SV, PLZA | **`exefs/main`** *(NSO0 extrait, pas `.nsp`/`.xci`)* | Décompression LZ4 + scan AArch64 `IsRareColor < 16` & boucles PID en place | `<BUILD_ID>.ips` (IPS32) + `.pchtxt` | **Validé émulateur** *(PLZA)* · *expérimental (LGPE, SwSh, BDSP, PLA, SV)* |
 
 ### Quel fichier déposer dans ShinyForge ?
 - **GB / GBC / GBA / NDS :** directement ta ROM `.gb`, `.gbc`, `.gba` ou `.nds`.

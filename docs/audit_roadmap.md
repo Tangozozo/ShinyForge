@@ -8,7 +8,7 @@
   - **G3 GBA** (`src/core/gba/patcher.ts`, `src/core/asm/thumb.ts`) — validé émulateur mGBA + PKHeX (*Émeraude FR*, *Rouge Feu FR*), plugins CFRU / `pokeemerald-decomp`, `.ips` et `.bps` (`> 16 Mo`).
   - **G4–G5 NDS** (`src/core/nds/patcher.ts`, `blz.ts`, `overlays.ts`, `narc.ts`, `streaming.ts`) — streaming `File.slice()`, BLZ *in-place*, validé émulateur *Platine FR*, *SoulSilver FR*, *Blanc FR*, *Blanc 2 FR* (+ support complet *Boundless Black 2*).
   - **G6–G7 3DS** (`src/core/ctr/patcher.ts`) — streaming ExeFS → `code.ips` + ZIP SD prêt-à-extraire, validé émulateur *X*, *Rubis Oméga*, *Soleil* (vérifié *Ultra-Lune*).
-  - **G8–G9 Switch 1 (expérimental)** (`src/core/nx/lz4.ts`, `nso.ts`, `patcher.ts`) — NSO0 `exefs/main` → `<BUILD_ID>.ips` (IPS32) & `.pchtxt`.
+  - **G8–G9 Switch 1** (`src/core/nx/lz4.ts`, `nso.ts`, `patcher.ts`) — NSO0 `exefs/main` → `<BUILD_ID>.ips` (IPS32) & `.pchtxt` ; validé émulateur *PLZA*, calibré *PLA* / *SwSh* (*LGPE*, *BDSP*, *SV* expérimentaux).
 - **Randomiseur & QoL 100 % Navigateur (`G1 → G5`) :**
   - `src/core/randomizer/` (`rng.ts`, `types.ts`, `validator.ts`, `gb.ts`, `gba.ts`, `nds.ts`) : profils 1-clic, évolutions par échange/beauté, taux capture min., starters (aléatoire / 3 stades, y compris Labo du Prof. Chen FRLG), sauvages (G1, G2 herbes 47 o + eau 9 o, G3, NDS `encdata.narc`), dresseurs + boost niveau, talents filtrés, stats (BST intact), types, évolutions aléatoires acycliques et Spoiler Log `.txt`.
 

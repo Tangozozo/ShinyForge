@@ -45,7 +45,7 @@
 | **G4** | **NDS** — DPPt, HGSS | `.nds` *(streaming `File.slice`)* | `BoxPokemon_InitWith` hook + `*gSaveData → TrainerInfo` + in-place BLZ + NARC Randomizer | `.nds` | **Emulator validated** *(Platinum FR, SoulSilver FR)* |
 | **G5** | **NDS** — B/W, B2/W2 (+ *Boundless Black 2*, *Drayano*) | `.nds` *(streaming `File.slice`)* | `CalcPID` hook (gender & ability preserved) + in-place BLZ + CRC-16 `0x15E` + NARC Randomizer | `.nds` | **Emulator + PKHeX validated** *(White FR, White 2 FR)* · verified *(Boundless B2)* |
 | **G6–G7** | **3DS** — X/Y, ORAS, S/M, US/UM | Decrypted `.3ds` or `code.bin` | In-place ARM11 loop patch (`CoreData::Setup` & `CreateEgg`, `IsRareColor < 16` intact) | `code.ips` (26–30 B) + **SD ZIP** | **Emulator validated** *(X, OR, Sun)* · verified *(Ultra Moon)* |
-| **G8–G9** | **Switch 1** — LGPE, SwSh, BDSP, PLA, SV, PLZA | **`exefs/main`** *(extracted NSO0, never `.nsp`/`.xci`)* | LZ4 decompression + AArch64 `IsRareColor < 16` scanner & in-place loop patch | `<BUILD_ID>.ips` (IPS32) + `.pchtxt` | **Experimental** *(unit & decoder tests green · real-dump calibration pending)* |
+| **G8–G9** | **Switch 1** — LGPE, SwSh, BDSP, PLA, SV, PLZA | **`exefs/main`** *(extracted NSO0, never `.nsp`/`.xci`)* | LZ4 decompression + AArch64 `IsRareColor < 16` scanner & in-place loop patch | `<BUILD_ID>.ips` (IPS32) + `.pchtxt` | **Emulator validated** *(PLZA)* · *experimental (LGPE, SwSh, BDSP, PLA, SV)* |
 
 ### Input File Quick Guide
 

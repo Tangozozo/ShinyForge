@@ -33,7 +33,8 @@
 | **G6** | Pokémon Rubis Oméga (USA Multi Rev 2) | `000400000011C400` | **Validé émulateur (`code.ips`) · Vérifié binaire** | `D8F31E313BBE2503A0D02C3CF5E5AD37AFE8505E` · `2026-12-09` | Streaming `.3ds` ExeFS + BLZ + 2 sites (`code.ips` = 26 o) | Non | Vérifier correspondance `code.bin` v1.0 vs mise à jour |
 | **G7** | Pokémon Soleil (USA Multi) | `0004000000164800` | **Validé émulateur (`code.ips`) · Vérifié binaire** | `EE95C40E484C4AD51FEE190ABE11A5B6B55365E0` · `2026-12-09` | Streaming `.3ds` ExeFS + 2 sites (`code.ips` = 26 o) | Non | Mode `1/1` déconseillé sur Pokémon shiny-locked |
 | **G7** | Pokémon Ultra-Lune (USA Multi) | `00040000001B5100` | **Vérifié binaire (`code.ips`)** | `F974B991347C2FAE5836A88A82C7FCBB9AAC9E80` · `2026-12-09` | Streaming `.3ds` ExeFS + 2 sites (`code.ips` = 26 o) | Non | Session émulateur complète bienvenue |
-| **G8–G9** | Switch 1 (`exefs/main` NSO0, jamais `.nsp`/`.xci`) | LGPE / SwSh / BDSP / PLA / SV / PLZA | **Expérimental** | *Calibrage terrain en attente* | LZ4 property tests (120) + décodeur AArch64 | Non | Calibrage terrain en attente sur vrais dumps `exefs/main` extraits de l'ExeFS |
+| **G9** | Pokémon Légendes : Z-A (Switch 1, `exefs/main`) | `PLZA` (`exefs/main`) | **Validé émulateur (`<BUILD_ID>.ips`)** | *Dump personnel* · `2026-12-18` | LZ4 + scanner AArch64 `IsRareColor < 16` + IPS32 | Non | Utiliser le `exefs/main` de la mise à jour active ; générateurs spéciaux (spawns fixes/cadeaux) non testés exhaustivement |
+| **G8–G9** | Switch 1 (`exefs/main` NSO0, jamais `.nsp`/`.xci`) | LGPE / SwSh / BDSP / PLA / SV | **Expérimental** *(PLA & SwSh calibrés en code)* | *Calibrage terrain en cours* | LZ4 property tests (120) + décodeur AArch64 | Non | Calibrage terrain sur vrais dumps `exefs/main` extraits de l'ExeFS |
 
 ---
 
