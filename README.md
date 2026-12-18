@@ -13,7 +13,7 @@
 [![Tests](https://img.shields.io/badge/Tests-60%2F60_Passing-2EA043?style=flat-square)](#local-development)
 [![License: MIT](https://img.shields.io/badge/License-MIT-555555?style=flat-square)](LICENSE)
 
-**English** · [Français](README.fr.md) · [Live App](https://tangozozo.github.io/ShinyForge/) · [Validation Matrix](docs/validation.md) · [Architecture](#architecture--engineering) · [Quick Start](#local-development)
+**🇬🇧 English** · [🇫🇷 Français](README.fr.md) · [Live App](https://tangozozo.github.io/ShinyForge/) · [Validation Matrix](docs/validation.md) · [Architecture](#architecture--engineering) · [Quick Start](#local-development)
 
 <br />
 
