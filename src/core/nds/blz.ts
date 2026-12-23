@@ -118,7 +118,7 @@ export function blzDecompress(
         inPos--;
         outPos--;
         out[outPos] = comp[inPos];
-        if (!trackOffsets || trackOffsets.has(outPos)) {
+        if (trackOffsets?.has(outPos)) {
           literalMap.set(outPos, inPos);
         }
       }
@@ -135,7 +135,7 @@ export function blzDecompress(
 
 // Compress arm9.bin backwards using standard NDS BLZ format, preserving [0..startOff) uncompressed.
 export function blzCompress(dec: Uint8Array, startOff = 0x4000): Uint8Array {
-  if (startOff >= dec.length) {
+  if (!Number.isInteger(startOff) || startOff < 0 || startOff >= dec.length) {
     throw new Error('Offset de début BLZ hors limites.');
   }
   const rawLen = dec.length - startOff;

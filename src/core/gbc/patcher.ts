@@ -13,6 +13,7 @@ import {
 import type { AssembledStub } from '../asm/thumb.ts';
 import { readAscii } from '../bytes.ts';
 import { encodeIpsPatch, type PatchHunk } from '../ips.ts';
+import { assertDifferentialPatch } from '../patch-validator.ts';
 
 // Nintendo Game Boy logo prefix at 0x0104..0x010B
 const GB_LOGO_PREFIX = [0xce, 0xed, 0x66, 0x66, 0xcc, 0x0d, 0x00, 0x0b];
@@ -338,6 +339,7 @@ export function patchGbcRom(
     after: csumBytes,
   });
   patched.set(csumBytes, 0x014e);
+  assertDifferentialPatch(sourceBytes, patched, hunks);
 
   const ipsPatch = encodeIpsPatch(hunks, sourceBytes);
 

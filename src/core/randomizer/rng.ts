@@ -21,7 +21,10 @@ export class SeededRng {
 
   // Returns unbiased uniform integer in [0, maxExclusive - 1] via rejection sampling
   nextInt(maxExclusive: number): number {
-    if (maxExclusive <= 1) return 0;
+    if (!Number.isInteger(maxExclusive) || maxExclusive <= 1 || maxExclusive > 0x100000000) {
+      if (maxExclusive === 1) return 0;
+      throw new Error(`Borne SeededRng.nextInt invalide : ${maxExclusive}`);
+    }
     const limit = Math.floor(0x100000000 / maxExclusive) * maxExclusive;
     let x = this.nextU32();
     while (x >= limit) x = this.nextU32();

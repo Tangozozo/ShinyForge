@@ -1,0 +1,18 @@
+# ShinyForge — Backlog Priorisé (`BACKLOG.md`)
+
+_Statuts : `Fait`, `À faire`, `Bloqué (ressources externes)`._
+
+| ID | Priorité | Description | Impact / Risque | Complexité | Dépendances | Critères d'acceptation & tests | Statut |
+|---|---|---|---|---|---|---|---|
+| **BL-01** | P0 | Vérification différentielle post-patch (`assertDifferentialPatch`) & rollback (`revertPatchHunks`) + rejet OOB `applyIpsBytes` | Élimine les corruptions silencieuses hors hunks autorisés | M | Aucune | Branché sur GBC/GBA/NDS non compressé + tests unitaires `integrity-security.test.ts` | **Fait** |
+| **BL-02** | P0 | Fix OOM BLZ (`literalMap` uniquement si `trackOffsets`), parcours FNT itératif, validation stricte FAT NARC & anti-aliasing overlays/NSO | Évite OOM 3DS, stack overflow NitroFS et décalage d'index NARC | M | Aucune | Tests BLZ untracked, chaîne FNT 3000, FAT corrompu, anti-aliasing | **Fait** |
+| **BL-03** | P0 | Fix corruption `trpoke` NDS sous padding NARC (`trdata` flags) + validation post-randomisation `validateEvolutionGraph` | Empêche la corruption des équipes dresseurs NDS et garantit 0 cycle | S | Aucune | Test `trpoke` 20 o paddé + appel dans `gba.ts`/`nds.ts` | **Fait** |
+| **BL-04** | P0 | Durcissement frontières plugins GBA/NDS, en-têtes NDS/3DS/NSO, PCHTXT, BPS, ZIP traversal, `.3ds` `MAX_3DS_CODE_BYTES` | Réduit la surface de corruption et de path traversal | M | Aucune | Rejet offsets invalides, `exefsMediaOff=0`, `textMemoryOffset!=0`, `..` ZIP | **Fait** |
+| **BL-05** | P1 | Fix round-trip `banBrokenAbilities: false` dans `SF4:v1`, gardes `SeededRng.nextInt`, bug `dec.data` dans `scripts/validate-rom.ts` | Restaure parité SoulLink et validation CLI 3DS | S | Aucune | Test round-trip `SF4:v1` + `nextInt` + fix `validate-rom.ts` | **Fait** |
+| **BL-06** | P1 | Anti-race `fileLoadSeq` dans `handleFile`, reset `fileInput.value`, assainissement nom de fichier, `sw.js` `event.waitUntil` + `.catch()` | Empêche les états UI incohérents sur double drop rapide | S | Aucune | Extraction `src/ui/export-helpers.ts` + tests | **Fait** |
+| **BL-07** | P1 | Vérifier les SHA-256 internes ExeFS (3DS) et NSO0 `.text` (Switch) avant analyse | Détecte les dumps corrompus avant scan | M | Web Crypto async | Avertissement explicite si hash interne divergent + test fixture | **Fait** |
+| **BL-08** | P2 | Poursuivre la modularisation de `src/main.ts` (`rom-loader.ts`, `config-panel.ts`) et brancher `Result<T, AppError>` + `compat-db.ts` | Réduit le couplage UI et supprime le code mort en prod | L | Tests UI smoke | `main.ts < 600` lignes, 0 régression smoke/build | **À faire** |
+| **BL-09** | P2 | Afficher le SHA-256 source/cible dans l'inspecteur UI et conserver `hunk.before` complet sur NDS (ARM9, overlays Y9, NARCs) | Vérification indépendante utilisateur + rollback complet NDS | M | Aucune | Bloc SHA-256 facultatif testé + `revertPatchHunks` sur NDS | **Fait** |
+| **BL-10** | P2 | Ajouter des tests E2E Playwright sur `vite preview` (Web Worker réel, upload, téléchargement) et `tsconfig.scripts.json` incluant `scripts/` | Couvre le chemin réel navigateur et les scripts CLI en CI | M | Playwright CI | `typecheck:scripts` + `scripts/e2e-smoke.mjs` branchés dans `ci-deploy.yml` | **Fait** |
+| **BL-11** | P2 | Calibrage terrain Switch 1 (`LGPE`, `SwSh`, `BDSP`, `PLA`, `SV`) sur vrais dumps personnels `exefs/main` | Prouve la compatibilité Switch au-delà de PLZA | L | Dumps personnels | Validation émulateur documentée dans `docs/validation.md` | **Bloqué (ressources externes)** |
+| **BL-12** | P3 | Historique Undo/Redo UI pour les paramètres de configuration & randomiseur | Améliore le confort de réglage | S | `config-panel.ts` | Bouton Annuler/Réinitialiser accessible + test | **À faire** |

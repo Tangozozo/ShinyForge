@@ -120,12 +120,15 @@ export async function readOverlayDecompressed(
 ): Promise<{ raw: Uint8Array; dec: Uint8Array; compressed: boolean }> {
   const raw = await readSlice(entry.romOffset, entry.romEnd);
   if (!entry.compressed) {
-    return { raw, dec: raw, compressed: false };
+    return { raw, dec: raw.slice(), compressed: false };
+  }
+  if (entry.compressedSize > raw.length) {
+    throw new Error(
+      `Overlay #${entry.overlayId} : taille compressée Y9 incohérente (${entry.compressedSize} > ${raw.length} o).`
+    );
   }
   const compSlice =
-    entry.compressedSize > 0 && entry.compressedSize <= raw.length
-      ? raw.subarray(0, entry.compressedSize)
-      : raw;
+    entry.compressedSize > 0 ? raw.subarray(0, entry.compressedSize) : raw;
   const { data } = blzDecompress(compSlice, undefined, MAX_OVERLAY_BYTES);
   return { raw, dec: data, compressed: true };
 }
@@ -144,8 +147,8 @@ export function buildPatchedOverlayHunks(
       {
         offset: entry.romOffset,
         label: `Overlay ARM9 #${entry.overlayId} (non compressé, ${patchedDec.length} o)`,
-        before: raw.slice(0, Math.min(16, raw.length)),
-        after: patchedDec,
+        before: raw.slice(),
+        after: patchedDec.slice(),
       },
     ];
   }
@@ -186,7 +189,7 @@ export function buildPatchedOverlayHunks(
     {
       offset: entry.romOffset,
       label: `Overlay ARM9 #${entry.overlayId} recompressé BLZ (${recomp.length} o, round-trip vérifié)`,
-      before: raw.slice(0, Math.min(16, raw.length)),
+      before: raw.slice(),
       after: slot,
     },
   ];

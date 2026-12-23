@@ -1,6 +1,6 @@
 # ShinyForge — Feuille de Route & État Réel du Projet (v1.0 → v5.1.3)
 
-> Ce document est strictement aligné sur l'état vérifié du code source et de la suite de tests (**60 / 60 tests verts**, `> 92 %` de couverture lignes dans `src/core/`). Pour la matrice détaillée de compatibilité par jeu, les empreintes SHA-1 vérifiées et les limites connues, voir [`docs/validation.md`](validation.md).
+> Ce document est strictement aligné sur l'état vérifié du code source et de la suite de tests (**69 / 69 tests verts**, couverture `> 92 %` lignes sur les modules couverts). Pour la matrice détaillée de compatibilité par jeu, les empreintes SHA-1 vérifiées et les limites connues, voir [`docs/validation.md`](validation.md) et [`COMPATIBILITY_MATRIX.md`](../COMPATIBILITY_MATRIX.md).
 
 ## 1. Réalisé (v1.0 → v3.2)
 - **Patcher Shiny natif (`G2 → G9`) :**

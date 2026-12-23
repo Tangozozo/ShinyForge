@@ -26,12 +26,47 @@ export interface DiagnosticReport {
   warnings: string[];
 }
 
+export interface InternalHashCheckResult {
+  status: 'verified' | 'mismatch' | 'absent' | 'unavailable';
+  expected: string | null;
+  actual: string | null;
+}
+
 export async function computeSha256Hex(bytes: Uint8Array): Promise<string | null> {
   if (!globalThis.crypto?.subtle || bytes.length === 0) return null;
   const copy = new Uint8Array(bytes.length);
   copy.set(bytes);
   const digest = await globalThis.crypto.subtle.digest('SHA-256', copy.buffer);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Read a 32-byte SHA-256 field from a binary header; returns null if absent/all-zero.
+export function readOptionalSha256Hex(bytes: Uint8Array, offset: number): string | null {
+  if (offset < 0 || offset + 32 > bytes.length) return null;
+  let nonZero = false;
+  for (let i = 0; i < 32; i++) {
+    if (bytes[offset + i] !== 0) {
+      nonZero = true;
+      break;
+    }
+  }
+  if (!nonZero) return null;
+  return Array.from(bytes.subarray(offset, offset + 32), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function verifyBufferSha256(
+  bytes: Uint8Array,
+  expectedHex: string | null | undefined
+): Promise<InternalHashCheckResult> {
+  if (!expectedHex) return { status: 'absent', expected: null, actual: null };
+  const normalized = expectedHex.toLowerCase();
+  const actual = await computeSha256Hex(bytes);
+  if (!actual) return { status: 'unavailable', expected: normalized, actual: null };
+  return {
+    status: actual === normalized ? 'verified' : 'mismatch',
+    expected: normalized,
+    actual,
+  };
 }
 
 const fmtHex = (n: number | null) => (n === null ? 'Non trouvé' : `0x${n.toString(16).toUpperCase()}`);
@@ -175,7 +210,7 @@ export function buildNxDiagnostic(analysis: NxAnalysis, sha256: string | null): 
     title: 'exefs/main (NSO0)',
     gameCode: analysis.header.buildId,
     sizeBytes: analysis.header.fileSize,
-    hashLabel: 'SHA-256 (NSO)',
+    hashLabel: 'SHA-256 (en-tête NSO 16 Ko)',
     sha256,
     checks: [
       {

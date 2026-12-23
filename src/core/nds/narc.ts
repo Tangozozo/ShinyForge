@@ -40,15 +40,18 @@ export function parseNitroFsIndex(
   const dirCount = fntView.getUint16(6, true);
 
   const visited = new Set<number>();
+  const stack: Array<{ dirIndex: number; prefix: string }> = [{ dirIndex: 0, prefix: '' }];
 
-  const walkDir = (dirIndex: number, prefix: string) => {
-    if (dirIndex >= dirCount || visited.has(dirIndex)) return;
+  while (stack.length > 0) {
+    const { dirIndex, prefix } = stack.pop()!;
+    if (dirIndex >= dirCount || visited.has(dirIndex)) continue;
     visited.add(dirIndex);
     const dirOff = dirIndex * 8;
-    if (dirOff + 8 > fntBytes.length) return;
+    if (dirOff + 8 > fntBytes.length) continue;
 
     let subOff = fntView.getUint32(dirOff, true);
     let nextFileId = fntView.getUint16(dirOff + 4, true);
+    const subDirs: Array<{ dirIndex: number; prefix: string }> = [];
 
     while (subOff < fntBytes.length) {
       const typeLen = fntBytes[subOff++];
@@ -64,7 +67,7 @@ export function parseNitroFsIndex(
         if (subOff + 2 > fntBytes.length) break;
         const subDirId = fntView.getUint16(subOff, true);
         subOff += 2;
-        walkDir(subDirId & 0x0fff, fullPath);
+        subDirs.push({ dirIndex: subDirId & 0x0fff, prefix: fullPath });
       } else {
         const fileId = nextFileId++;
         if (fileId < fatCount) {
@@ -82,9 +85,8 @@ export function parseNitroFsIndex(
         }
       }
     }
-  };
-
-  walkDir(0, '');
+    for (let i = subDirs.length - 1; i >= 0; i--) stack.push(subDirs[i]);
+  }
   return index;
 }
 
@@ -117,6 +119,9 @@ export function parseNarc(bytes: Uint8Array): ParsedNarc {
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const headerSize = view.getUint16(0x0c, true);
+  if (headerSize < 16 || headerSize >= bytes.length) {
+    throw new Error(`En-tête NARC invalide (headerSize=${headerSize}).`);
+  }
   let pos = headerSize;
 
   // BTAF (FATB)
@@ -126,7 +131,7 @@ export function parseNarc(bytes: Uint8Array): ParsedNarc {
   const btafSize = view.getUint32(pos + 4, true);
   const entryCount = view.getUint32(pos + 8, true);
   const fatEntriesStart = pos + 12;
-  if (fatEntriesStart + entryCount * 8 > bytes.length) {
+  if (btafSize < 12 + entryCount * 8 || fatEntriesStart + entryCount * 8 > bytes.length) {
     throw new Error('Table BTAF tronquée dans NARC.');
   }
   pos += btafSize;
@@ -136,6 +141,9 @@ export function parseNarc(bytes: Uint8Array): ParsedNarc {
     throw new Error('Bloc BTNF introuvable dans NARC.');
   }
   const btnfSize = view.getUint32(pos + 4, true);
+  if (btnfSize < 8 || pos + btnfSize > bytes.length) {
+    throw new Error('Bloc BTNF invalide dans NARC.');
+  }
   pos += btnfSize;
 
   // GMIF (FIMG)
@@ -148,11 +156,15 @@ export function parseNarc(bytes: Uint8Array): ParsedNarc {
   for (let i = 0; i < entryCount; i++) {
     const start = view.getUint32(fatEntriesStart + i * 8, true);
     const end = view.getUint32(fatEntriesStart + i * 8 + 4, true);
-    const absOff = gmifDataStart + start;
-    const size = Math.max(0, end - start);
-    if (absOff + size <= bytes.length) {
-      entries.push({ index: i, offset: absOff, size });
+    if (end < start) {
+      throw new Error(`Entrée NARC #${i} corrompue (end 0x${end.toString(16)} < start 0x${start.toString(16)}).`);
     }
+    const absOff = gmifDataStart + start;
+    const size = end - start;
+    if (absOff + size > bytes.length) {
+      throw new Error(`Entrée NARC #${i} hors limites (0x${(absOff + size).toString(16)} > 0x${bytes.length.toString(16)}).`);
+    }
+    entries.push({ index: i, offset: absOff, size });
   }
 
   return { bytes, entries };

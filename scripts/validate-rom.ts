@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { analyze3dsCode, autoDecompress3dsCode, type CtrContainerInfo } from '../src/core/ctr/patcher.ts';
+import { analyze3dsCode, autoDecompress3dsCode, patch3dsCode, type CtrContainerInfo } from '../src/core/ctr/patcher.ts';
 import { analyzeGbaRom, patchGbaRom } from '../src/core/gba/patcher.ts';
 import { analyzeGbcRom, patchGbcRom } from '../src/core/gbc/patcher.ts';
 import { isLegalShinyPid } from '../src/core/legality.ts';
@@ -119,9 +119,15 @@ if (ext.endsWith('.gba')) {
     codeSizeInFile: raw.length,
     fileSize: raw.length,
   };
-  const an = analyze3dsCode(info, dec.code);
-  status = an.readyToPatch ? 'Patché OK' : 'Échec analyse';
-  details = an.readyToPatch ? `${an.sites.length} site(s) ARM11` : an.warnings.join(' ; ');
+  const an = analyze3dsCode(info, dec.data);
+  if (an.readyToPatch) {
+    const res = patch3dsCode(dec.data, an, denom);
+    status = 'Patché OK';
+    details = `${an.sites.length} site(s) ARM11, code.ips=${res.ipsPatch.length} o`;
+  } else {
+    status = 'Échec analyse';
+    details = an.warnings.join(' ; ');
+  }
 } else {
   console.error('Extension non reconnue (.gba, .gbc, .nds, .bin, ou fichier NSO0 main).');
   process.exit(1);

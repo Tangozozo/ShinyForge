@@ -3,8 +3,10 @@
 
 import type { AsmLine, AssembledStub } from '../asm/thumb.ts';
 import { readAscii } from '../bytes.ts';
+import { normalizeHunks } from '../hunks.ts';
 import type { PatchHunk } from '../ips.ts';
 import { computeRerollPlan, type RerollPlan } from '../math.ts';
+import { assertDifferentialPatch } from '../patch-validator.ts';
 import { ndsBoundlessBw2Plugin, type BoundlessBw2Data } from '../plugins/nds-boundless-bw2.ts';
 import type { DrayanoModData } from '../plugins/nds-drayano.ts';
 import { detectNdsPlugin } from '../plugins/registry.ts';
@@ -116,7 +118,12 @@ export function parseNdsHeader(headerBytes: Uint8Array, totalRomSize: number): N
   const arm9RamAddr = view.getUint32(0x28, true);
   const arm9Size = view.getUint32(0x2c, true);
 
-  if (arm9Offset === 0 || arm9Size === 0 || arm9Offset + arm9Size > totalRomSize) {
+  if (
+    arm9Offset < 0x200 ||
+    arm9Size === 0 ||
+    arm9Size > 16 * 1024 * 1024 ||
+    arm9Offset + arm9Size > totalRomSize
+  ) {
     throw new Error('En-tête NDS invalide (offsets ARM9 incohérents).');
   }
 
@@ -593,13 +600,21 @@ export function analyzeNdsArm9(header: NdsHeader, arm9Raw: Uint8Array): NdsAnaly
   let pluginMatch: { pluginId: string; pluginName: string; summary: string } | null = null;
   if (pluginHit && pluginHit.plugin.id === 'nds-drayano') {
     const det = pluginHit.detection as PluginDetection<DrayanoModData>;
-    restoreIsShinyOffset = det.data.isShinyOffset;
-    pluginMatch = {
-      pluginId: det.pluginId,
-      pluginName: det.pluginName,
-      summary: det.summary,
-    };
-    if (det.warnings) warnings.push(...det.warnings);
+    if (
+      Number.isInteger(det.data.isShinyOffset) &&
+      det.data.isShinyOffset >= 0 &&
+      det.data.isShinyOffset < arm9Dec.length
+    ) {
+      restoreIsShinyOffset = det.data.isShinyOffset;
+      pluginMatch = {
+        pluginId: det.pluginId,
+        pluginName: det.pluginName,
+        summary: det.summary,
+      };
+      if (det.warnings) warnings.push(...det.warnings);
+    } else {
+      warnings.push('Sortie plugin NDS Drayano rejetée : offset isShiny hors limites.');
+    }
   }
 
   // Official Gen 4 (DPPl/HGSS) or Gen 5 (BW1/BW2) detection by ASM signature
@@ -658,13 +673,18 @@ export function patchNdsArm9(
   targetDenominator: number,
   options: NdsPatchOptions = {}
 ): NdsPatchResult {
+  if (headerBytes.length < 0x160) {
+    throw new Error('En-tête NDS trop court pour le patch (< 0x160 octets).');
+  }
   if (analysis.mode === 'inplace-counters' && analysis.boundlessDetection && ndsBoundlessBw2Plugin.patch) {
-    const arm9Dec = analysis.arm9Compressed ? blzDecompress(arm9Raw).data : arm9Raw;
-    return ndsBoundlessBw2Plugin.patch(
-      { header: analysis.header, headerBytes, arm9Raw, arm9Dec, arm9Compressed: analysis.arm9Compressed },
+    const arm9Dec = analysis.arm9Compressed ? blzDecompress(arm9Raw).data : arm9Raw.slice();
+    const pluginResult = ndsBoundlessBw2Plugin.patch(
+      { header: analysis.header, headerBytes: headerBytes.slice(), arm9Raw: arm9Raw.slice(), arm9Dec, arm9Compressed: analysis.arm9Compressed },
       analysis.boundlessDetection,
       targetDenominator
     );
+    normalizeHunks(pluginResult.hunks, analysis.header.sizeBytes);
+    return pluginResult;
   }
   if (!analysis.readyToPatch || !analysis.officialHook) {
     throw new Error('ROM NDS non prête pour le patch.');
@@ -709,7 +729,12 @@ export function patchNdsArm9(
         after: blBytes,
       },
     ];
+    const localHunks: PatchHunk[] = [
+      { offset: hook.caveDecompOffset, label: 'cave', before: caveBefore, after: stub.bytes },
+      { offset: hook.hookDecompOffset, label: 'hook', before: hookBefore, after: blBytes },
+    ];
     if (restoreOff !== null && restoreBefore !== null) {
+      localHunks.push({ offset: restoreOff, label: 'restore', before: restoreBefore, after: new Uint8Array([0x08]) });
       hunks.push({
         offset: analysis.header.arm9Offset + restoreOff,
         label: 'Restauration seuil isShiny légal (cmp r0, #8)',
@@ -717,6 +742,8 @@ export function patchNdsArm9(
         after: new Uint8Array([0x08]),
       });
     }
+    assertDifferentialPatch(arm9Dec, patchedDec, localHunks);
+    normalizeHunks(hunks, analysis.header.sizeBytes);
     return { hunks, stub, plan };
   }
 
@@ -777,7 +804,7 @@ export function patchNdsArm9(
     {
       offset: analysis.header.arm9Offset,
       label: `ARM9 recompressé BLZ (G${hook.gen}, ${recomp.length} o, round-trip vérifié)`,
-      before: arm9Raw.slice(0, 16),
+      before: arm9Raw.slice(),
       after: arm9Slot,
     },
   ];

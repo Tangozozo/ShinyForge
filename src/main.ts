@@ -10,6 +10,7 @@ import {
   MAX_3DS_CODE_BYTES,
   parse3dsHeaderFromSlices,
   patch3dsCode,
+  verify3dsExefsCodeHash,
   type CtrAnalysis,
   type CtrContainerInfo,
 } from './core/ctr/patcher.ts';
@@ -29,9 +30,9 @@ import { encodeIpsPatch, type PatchHunk } from './core/ips.ts';
 import { computeHuntStats, computeRerollPlan } from './core/math.ts';
 import { buildStreamingNdsBlob } from './core/nds/streaming.ts';
 import { safeStorage } from './core/storage.ts';
-import { buildStoredZip } from './core/zip.ts';
 import { detectInitialLocale, t, type I18nKey, type Locale } from './i18n/catalog.ts';
 import type { AppState, PlatformKind } from './platforms/types.ts';
+import { build3dsSdBundleZip, sanitizeFilenamePart } from './ui/export-helpers.ts';
 import { renderAsmTable, renderHexDiff, renderMetaList, renderWarningList } from './ui/inspector.ts';
 import { loadNdsOverlayTableFromSlices } from './core/nds/overlays.ts';
 import {
@@ -40,7 +41,7 @@ import {
   patchNdsArm9,
   type NdsAnalysis,
 } from './core/nds/patcher.ts';
-import { isNsoBuffer, MAX_NSO_FILE_BYTES } from './core/nx/nso.ts';
+import { isNsoBuffer, MAX_NSO_FILE_BYTES, verifyNsoBufferTextHash } from './core/nx/nso.ts';
 import { analyzeSwitchNso, patchSwitchNso, type NxAnalysis } from './core/nx/patcher.ts';
 import {
   applyGbRandomizer,
@@ -178,6 +179,8 @@ let loadedName = '';
 let loadedKind: RomKind = 'gba';
 let loadedFile: File | null = null;
 let loadedBytes: Uint8Array | null = null; // GBC/GBA full buffer, NDS arm9.bin, 3DS code.bin, or Switch NSO
+let loadedSourceSha256: string | null = null;
+let loadedInternalHashNote: string | null = null;
 let loadedNdsHeader: Uint8Array | null = null;
 let gbaAnalysis: GbaAnalysis | null = null;
 let gbaRandoTables: GbaRandomizerTables | null = null;
@@ -197,6 +200,7 @@ const workerClient = createWorkerClient(
   () => new Worker(new URL('./workers/patch.worker.ts', import.meta.url), { type: 'module' })
 );
 let currentLocale: Locale = detectInitialLocale(safeStorage.get('shinyforge-lang-manual'));
+let fileLoadSeq = 0;
 let patchRenderSeq = 0;
 let activePatchAbort: AbortController | null = null;
 
@@ -848,13 +852,47 @@ function renderPatchViews(patch: ActivePatch) {
   syncSheetPanels();
   renderAsmTable(asmBody, patch.stub.lines);
   renderHexDiff(diffBody, patch.hunks, 30, currentLocale);
+
+  // Optional async SHA-256 source/target verification block in the Hex Diff inspector
+  const seq = patchRenderSeq;
+  const en = currentLocale === 'en';
+  const sourceLabel =
+    patch.kind === 'nds'
+      ? 'SHA-256 source (ARM9)'
+      : patch.kind === 'ctr'
+        ? 'SHA-256 source (code.bin)'
+        : patch.kind === 'nx'
+          ? en ? 'SHA-256 source (NSO 16 KB header)' : 'SHA-256 source (en-tête NSO 16 Ko)'
+          : 'SHA-256 source (ROM)';
+  const targetBytes = patch.patchedBytes ?? patch.ipsPatch ?? null;
+  const targetLabel = patch.patchedBytes
+    ? en ? 'SHA-256 target (patched ROM)' : 'SHA-256 cible (ROM patchée)'
+    : patch.kind === 'nx'
+      ? 'SHA-256 cible (IPS32)'
+      : 'SHA-256 cible (IPS)';
+  void (async () => {
+    const srcHash = loadedSourceSha256 ?? (loadedBytes ? await computeSha256Hex(loadedBytes) : null);
+    if (srcHash && !loadedSourceSha256) loadedSourceSha256 = srcHash;
+    const dstHash = targetBytes ? await computeSha256Hex(targetBytes) : null;
+    if (seq !== patchRenderSeq || currentPatch !== patch) return;
+    renderHexDiff(diffBody, patch.hunks, 30, currentLocale, {
+      sourceLabel,
+      sourceSha256: srcHash,
+      targetLabel,
+      targetSha256: dstHash,
+      internalCheck: loadedInternalHashNote,
+    });
+  })();
 }
 
 async function handleFile(file: File) {
+  const seq = ++fileLoadSeq;
   setAppState({ phase: 'analyzing', fileName: file.name });
   loadedFile = file;
   loadedName = file.name;
   loadedBytes = null;
+  loadedSourceSha256 = null;
+  loadedInternalHashNote = null;
   loadedNdsHeader = null;
   gbaAnalysis = null;
   gbaRandoTables = null;
@@ -879,6 +917,7 @@ async function handleFile(file: File) {
 
     // Peek first 4 bytes to detect Switch NSO0 (`exefs/main` without extension or `.nso`)
     const magicPeek = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    if (seq !== fileLoadSeq) return;
     const looksLikeNso =
       (magicPeek.length === 4 &&
         magicPeek[0] === 0x4e &&
@@ -894,6 +933,7 @@ async function handleFile(file: File) {
         throw new Error(tr('err.nsoTooBig'));
       }
       const nsoBytes = new Uint8Array(await file.arrayBuffer());
+      if (seq !== fileLoadSeq) return;
       if (!isNsoBuffer(nsoBytes)) {
         throw new Error(tr('err.nsoInvalid'));
       }
@@ -910,10 +950,25 @@ async function handleFile(file: File) {
         // Re-read only when Worker API is unavailable since transferred buffer is detached
         const fallbackBytes = new Uint8Array(await file.arrayBuffer());
         nxAnalysis = analyzeSwitchNso(fallbackBytes);
+        if (nxAnalysis.header.textSha256) {
+          nxAnalysis.textHashCheck = await verifyNsoBufferTextHash(fallbackBytes);
+          if (nxAnalysis.textHashCheck.status === 'mismatch') {
+            nxAnalysis.warnings.push(
+              `Alerte intégrité NSO0 : SHA-256 .text divergent (attendu ${nxAnalysis.textHashCheck.expected?.slice(0, 12)}…, calculé ${nxAnalysis.textHashCheck.actual?.slice(0, 12)}…). Dump potentiellement corrompu.`
+            );
+          }
+        }
       } finally {
         setWorkerProgress(null);
       }
+      if (seq !== fileLoadSeq) return;
       loadedBytes = null;
+      loadedSourceSha256 = await diagHashPromise;
+      if (nxAnalysis.textHashCheck?.status === 'verified') {
+        loadedInternalHashNote = `NSO0 .text SHA-256 ✓ (${nxAnalysis.textHashCheck.actual?.slice(0, 16)}…)`;
+      } else if (nxAnalysis.textHashCheck?.status === 'mismatch') {
+        loadedInternalHashNote = `⚠ NSO0 .text SHA-256 divergent`;
+      }
       const { header, isRareColorOffset, sites, textSize, warnings } = nxAnalysis;
       const nxPath = `/atmosphere/exefs_patches/ShinyForge/${header.buildId}.ips`;
       guideNxPath.textContent = nxPath;
@@ -946,9 +1001,20 @@ async function handleFile(file: File) {
         if (info.encrypted) {
           codeDec = new Uint8Array(0);
         } else {
+          if (info.codeSizeInFile > MAX_3DS_CODE_BYTES) {
+            throw new Error(tr('err.codeTooBig'));
+          }
           const codeRaw = new Uint8Array(
             await file.slice(info.codeOffsetInFile, info.codeOffsetInFile + info.codeSizeInFile).arrayBuffer()
           );
+          if (seq !== fileLoadSeq) return;
+          const exefsCheck = await verify3dsExefsCodeHash(info, codeRaw);
+          if (seq !== fileLoadSeq) return;
+          if (exefsCheck.status === 'verified') {
+            loadedInternalHashNote = `ExeFS .code SHA-256 ✓ (${exefsCheck.actual?.slice(0, 16)}…)`;
+          } else if (exefsCheck.status === 'mismatch') {
+            loadedInternalHashNote = `⚠ ExeFS .code SHA-256 divergent`;
+          }
           codeDec = decompress3dsCodeIfNeeded(codeRaw, info.codeCompressed);
         }
       } else {
@@ -973,6 +1039,11 @@ async function handleFile(file: File) {
       }
       loadedBytes = codeDec;
       ctrAnalysis = analyze3dsCode(info, codeDec);
+      if (loadedInternalHashNote?.startsWith('⚠')) {
+        ctrAnalysis.warnings.push(
+          'Alerte intégrité 3DS : le SHA-256 interne ExeFS de .code ne correspond pas au contenu extrait. Dump potentiellement corrompu.'
+        );
+      }
 
       const { isRareColorOffset, sites, warnings } = ctrAnalysis;
       const tid = info.titleId ? info.titleId.toUpperCase() : 'TITLE_ID';
@@ -1231,6 +1302,7 @@ dropzone.addEventListener('drop', (e) => {
 
 fileInput.addEventListener('change', () => {
   const file = fileInput.files?.[0];
+  fileInput.value = '';
   if (file) void handleFile(file);
 });
 
@@ -1371,9 +1443,10 @@ for (const el of [
 btnExportSpoiler.addEventListener('click', () => {
   if (!currentPatch?.spoilerLog) return;
   const base = loadedName.replace(/\.(gba|gbc|gb|nds)$/i, '') || 'ShinyForge';
+  const safeSeed = sanitizeFilenamePart(readRandomizerConfig().seed);
   triggerDownloadBlob(
     new Blob([currentPatch.spoilerLog], { type: 'text/plain;charset=utf-8' }),
-    `${base}_spoiler_${readRandomizerConfig().seed}.txt`
+    `${base}_spoiler_${safeSeed}.txt`
   );
 });
 
@@ -1431,7 +1504,7 @@ btnExportRom.addEventListener('click', () => {
   const ext = currentPatch.kind === 'gb1' ? 'gb' : currentPatch.kind;
   const outName =
     currentPatch.kind === 'gb1'
-      ? `${base} [Randomizer ${readRandomizerConfig().seed}].gb`
+      ? `${base} [Randomizer ${sanitizeFilenamePart(readRandomizerConfig().seed)}].gb`
       : `${base} [Shiny 1-${tag} Legal].${ext}`;
   if (currentPatch.kind === 'nx' && currentPatch.ipsPatch && nxAnalysis) {
     triggerDownloadBlob(
@@ -1456,25 +1529,13 @@ btnExportRom.addEventListener('click', () => {
 btnExportIps.addEventListener('click', () => {
   if (!currentPatch) return;
   if (currentPatch.kind === 'ctr' && currentPatch.ipsPatch) {
-    const tid = ctrAnalysis?.info.titleId ? ctrAnalysis.info.titleId.toUpperCase() : 'TITLE_ID';
-    const readmeText =
-      currentLocale === 'en'
-        ? `ShinyForge — 3DS Patch (1/${Math.round(currentPatch.targetDenominator)})\n` +
-          `Luma3DS (SD card): extract luma/titles/${tid}/code.ips to the SD root and enable "Enable game patching".\n` +
-          `Azahar / Citra: copy code.ips into the game mods folder (load/mods/${tid}/code.ips).\n`
-        : `ShinyForge — Patch 3DS (1/${Math.round(currentPatch.targetDenominator)})\n` +
-          `Luma3DS (carte SD) : extraire luma/titles/${tid}/code.ips à la racine de la SD et activer "Enable game patching".\n` +
-          `Azahar / Citra : copier code.ips dans le dossier mods du jeu (load/mods/${tid}/code.ips).\n`;
-    const readme = new TextEncoder().encode(readmeText);
-    const zip = buildStoredZip([
-      { path: `luma/titles/${tid}/code.ips`, data: currentPatch.ipsPatch },
-      { path: `load/mods/${tid}/code.ips`, data: currentPatch.ipsPatch },
-      { path: 'README_SHINYFORGE.txt', data: readme },
-    ]);
-    triggerDownloadBlob(
-      new Blob([zip.buffer as ArrayBuffer], { type: 'application/zip' }),
-      `ShinyForge_3DS_${tid}_1-${Math.round(currentPatch.targetDenominator)}.zip`
+    const { zip, filename } = build3dsSdBundleZip(
+      ctrAnalysis?.info.titleId ?? null,
+      currentPatch.ipsPatch,
+      currentPatch.targetDenominator,
+      currentLocale
     );
+    triggerDownloadBlob(new Blob([zip.buffer as ArrayBuffer], { type: 'application/zip' }), filename);
     return;
   }
   if (currentPatch.kind === 'nx' && currentPatch.pchtxt && nxAnalysis) {

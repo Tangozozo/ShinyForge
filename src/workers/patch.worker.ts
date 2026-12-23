@@ -9,6 +9,7 @@ import {
   type NdsPatchOptions,
   type NdsPatchResult,
 } from '../core/nds/patcher.ts';
+import { verifyNsoBufferTextHash } from '../core/nx/nso.ts';
 import { analyzeSwitchNso, type NxAnalysis } from '../core/nx/patcher.ts';
 
 export interface WorkerResultMap {
@@ -43,7 +44,7 @@ function postProgress(id: number, percent: number, stage: string) {
   self.postMessage(msg);
 }
 
-self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
+self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
   const req = event.data;
   try {
     let result: WorkerResultMap[WorkerOp];
@@ -57,7 +58,17 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
       postProgress(req.id, 100, 'Recompression BLZ vérifiée');
     } else {
       postProgress(req.id, 20, 'Décompression LZ4 & scan AArch64…');
-      result = analyzeSwitchNso(req.nsoBytes);
+      const nx = analyzeSwitchNso(req.nsoBytes);
+      if (nx.header.textSha256) {
+        postProgress(req.id, 85, 'Vérification SHA-256 interne NSO0 .text…');
+        nx.textHashCheck = await verifyNsoBufferTextHash(req.nsoBytes);
+        if (nx.textHashCheck.status === 'mismatch') {
+          nx.warnings.push(
+            `Alerte intégrité NSO0 : SHA-256 .text divergent (attendu ${nx.textHashCheck.expected?.slice(0, 12)}…, calculé ${nx.textHashCheck.actual?.slice(0, 12)}…). Dump potentiellement corrompu.`
+          );
+        }
+      }
+      result = nx;
       postProgress(req.id, 100, 'Analyse Switch terminée');
     }
     const msg: WorkerResponse = { id: req.id, type: 'result', ok: true, result };

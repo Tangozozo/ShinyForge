@@ -5,6 +5,7 @@
 import type { AsmLine, AssembledStub } from '../asm/thumb.ts';
 import { fmtWordLE, u32le } from '../bytes.ts';
 import { IPS32_EEOF_MARKER } from '../constants.ts';
+import type { InternalHashCheckResult } from '../diagnostic.ts';
 import { normalizeHunks } from '../hunks.ts';
 import type { PatchHunk } from '../ips.ts';
 import { computeRerollPlan, type RerollPlan } from '../math.ts';
@@ -42,6 +43,7 @@ export interface NxAnalysis {
   isRareColorOffset: number | null; // Offset inside `.text`
   sites: NxRerollSite[];
   dynamaxSite?: NxDynamaxSite;      // Optional SwSh Crown Tundra Dynamax Adventures (1/300 / 1/100) site
+  textHashCheck?: InternalHashCheckResult; // Optional async SHA-256 verification of `.text` vs NSO0 0xA0..0xBF
   textSize: number;
   readyToPatch: boolean;
   warnings: string[];
@@ -697,6 +699,7 @@ export function encodePchtxtPatch(
   targetDenominator: number,
   totalRolls: number
 ): string {
+  const sorted = normalizeHunks(hunks, 0xffffffff);
   const lines: string[] = [
     `@nsobid-${buildId}`,
     '',
@@ -704,7 +707,12 @@ export function encodePchtxtPatch(
     '@flag offset_shift 0x100',
     '@enabled',
   ];
-  for (const h of hunks) {
+  for (const h of sorted) {
+    if (h.offset < NSO_HEADER_SIZE) {
+      throw new Error(
+        `Offset PCHTXT invalide (0x${h.offset.toString(16)} < 0x${NSO_HEADER_SIZE.toString(16)}).`
+      );
+    }
     const textOff = h.offset - NSO_HEADER_SIZE;
     const offHex = textOff.toString(16).toUpperCase().padStart(8, '0');
     const dataHex = Array.from(h.after, (b) => b.toString(16).toUpperCase().padStart(2, '0')).join('');

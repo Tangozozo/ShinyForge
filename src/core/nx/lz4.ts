@@ -17,7 +17,7 @@ export function lz4DecompressBlock(
   uncompressedSize: number,
   maxBytes = resolveAdaptiveLz4Cap()
 ): Uint8Array {
-  if (uncompressedSize < 0 || uncompressedSize > maxBytes) {
+  if (!Number.isInteger(uncompressedSize) || uncompressedSize < 0 || uncompressedSize > maxBytes) {
     throw new Error(
       `Segment LZ4 trop volumineux (${uncompressedSize} o > plafond ${(maxBytes / (1024 * 1024)).toFixed(0)} Mo).`
     );

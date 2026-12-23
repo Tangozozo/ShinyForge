@@ -1,6 +1,7 @@
 // Minimal shared binary helpers used across GBC, GBA, NDS, 3DS, and Switch patchers.
 
 export function readAscii(bytes: Uint8Array, start: number, len: number): string {
+  if (start < 0 || len <= 0) return '';
   let out = '';
   for (let i = start; i < start + len && i < bytes.length; i++) {
     const c = bytes[i];
@@ -12,6 +13,7 @@ export function readAscii(bytes: Uint8Array, start: number, len: number): string
 
 // Diagnostic variant preserving non-printable bytes as \xNN so corrupted headers remain visible
 export function readAsciiDiagnostic(bytes: Uint8Array, start: number, len: number): string {
+  if (start < 0 || len <= 0) return '';
   let out = '';
   for (let i = start; i < start + len && i < bytes.length; i++) {
     const c = bytes[i];

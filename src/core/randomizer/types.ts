@@ -169,11 +169,14 @@ export function encodeSettingsString(denom: number, cfg: RandomizerConfig): stri
     (cfg.randomizeAbilities ? 4 : 0) |
     (cfg.shuffleBaseStats ? 8 : 0) |
     (cfg.randomizeTypes ? 16 : 0) |
-    (cfg.randomizeEvolutions ? 32 : 0);
+    (cfg.randomizeEvolutions ? 32 : 0) |
+    (!cfg.banBrokenAbilities ? 64 : 0);
   const sCode = cfg.starters === 'three-stage' ? '3' : cfg.starters === 'random' ? 'r' : '0';
   const wCode = cfg.wilds === 'similar-bst' ? 'b' : cfg.wilds === 'random' ? 'r' : '0';
   const tCode = cfg.trainers === 'similar-bst' ? 'b' : cfg.trainers === 'random' ? 'r' : '0';
-  return `SF4:${RANDO_ALGO_VERSION}:${safeDenom}:c.${bits.toString(36)}.${sCode}${wCode}${tCode}.${cfg.trainerLevelBoostPct}.${cfg.minCatchRate}:${safeSeed}`;
+  const safeBoost = Math.max(0, Math.min(50, Math.round(cfg.trainerLevelBoostPct)));
+  const safeCatch = Math.max(0, Math.min(255, Math.round(cfg.minCatchRate)));
+  return `SF4:${RANDO_ALGO_VERSION}:${safeDenom}:c.${bits.toString(36)}.${sCode}${wCode}${tCode}.${safeBoost}.${safeCatch}:${safeSeed}`;
 }
 
 export function decodeSettingsString(raw: string): {
@@ -229,7 +232,7 @@ export function decodeSettingsString(raw: string): {
       removeTradeEvos: (bits & 1) !== 0,
       noLegendariesInWilds: (bits & 2) !== 0,
       randomizeAbilities: (bits & 4) !== 0,
-      banBrokenAbilities: true,
+      banBrokenAbilities: (bits & 64) === 0,
       shuffleBaseStats: (bits & 8) !== 0,
       randomizeTypes: (bits & 16) !== 0,
       randomizeEvolutions: (bits & 32) !== 0,

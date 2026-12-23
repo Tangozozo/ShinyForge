@@ -4,6 +4,7 @@
 
 import type { AsmLine, AssembledStub } from '../asm/thumb.ts';
 import { fmtWordLE, readAscii, u32le } from '../bytes.ts';
+import { readOptionalSha256Hex, verifyBufferSha256, type InternalHashCheckResult } from '../diagnostic.ts';
 import { encodeIpsPatch, type PatchHunk } from '../ips.ts';
 import { computeRerollPlan, type RerollPlan } from '../math.ts';
 import { blzDecompress } from '../nds/blz.ts';
@@ -29,6 +30,7 @@ export interface CtrContainerInfo {
   codeCompressed: boolean;
   codeOffsetInFile: number;
   codeSizeInFile: number;
+  codeSha256?: string | null; // Optional ExeFS header SHA-256 of raw `.code` (before BLZ decompression)
   fileSize: number;
 }
 
@@ -71,7 +73,7 @@ function parseExefsCodeEntry(
   exefsHdr: Uint8Array,
   exefsAbsOff: number,
   totalFileSize: number
-): { codeOffsetInFile: number; codeSizeInFile: number } {
+): { codeOffsetInFile: number; codeSizeInFile: number; codeSha256: string | null } {
   if (exefsHdr.length < 0x200) {
     throw new Error('En-tête ExeFS tronqué.');
   }
@@ -86,10 +88,19 @@ function parseExefsCodeEntry(
       if (size === 0 || size > MAX_3DS_CODE_BYTES || codeOffsetInFile + size > totalFileSize) {
         throw new Error(`Section ExeFS .code invalide ou hors limites (${size} o à 0x${codeOffsetInFile.toString(16)}).`);
       }
-      return { codeOffsetInFile, codeSizeInFile: size };
+      // ExeFS stores the 10 SHA-256 hashes in reverse order at 0x0C0..0x1FF: entry i -> 0x1E0 - i * 0x20
+      const codeSha256 = readOptionalSha256Hex(exefsHdr, 0x1e0 - i * 0x20);
+      return { codeOffsetInFile, codeSizeInFile: size, codeSha256 };
     }
   }
   throw new Error('Section ExeFS .code introuvable dans ce fichier .3ds.');
+}
+
+export async function verify3dsExefsCodeHash(
+  info: CtrContainerInfo,
+  codeRaw: Uint8Array
+): Promise<InternalHashCheckResult> {
+  return verifyBufferSha256(codeRaw, info.codeSha256);
 }
 
 // Parse NCSD (0x200) -> Partition 0 NCCH + ExHeader + ExeFS header via a shared slice helper
@@ -123,8 +134,8 @@ function parse3dsContainerSync(
     throw new Error(`En-tête ExeFS hors limites (0x${exefsAbsOff.toString(16)}).`);
   }
   const exefsHdr = getSlice(exefsAbsOff, exefsAbsOff + 0x200);
-  const { codeOffsetInFile, codeSizeInFile } = parseExefsCodeEntry(exefsHdr, exefsAbsOff, totalFileSize);
-  return { ...info, codeOffsetInFile, codeSizeInFile };
+  const { codeOffsetInFile, codeSizeInFile, codeSha256 } = parseExefsCodeEntry(exefsHdr, exefsAbsOff, totalFileSize);
+  return { ...info, codeOffsetInFile, codeSizeInFile, codeSha256 };
 }
 
 function parseNcchAndExHeader(
@@ -132,6 +143,9 @@ function parseNcchAndExHeader(
   part0Off: number,
   totalFileSize: number
 ): { info: CtrContainerInfo; exefsAbsOff: number } {
+  if (ncchAndExHdr.length < 0x400) {
+    throw new Error('En-tête NCCH/ExHeader tronqué (< 0x400 octets).');
+  }
   if (readAscii(ncchAndExHdr, 0x100, 4) !== 'NCCH') {
     throw new Error('Signature NCCH Partition 0 introuvable.');
   }
@@ -141,7 +155,11 @@ function parseNcchAndExHeader(
   const titleId = tidHi.toString(16).padStart(8, '0') + tidLo.toString(16).padStart(8, '0');
   const productCode = readAscii(ncchAndExHdr, 0x150, 16);
   const noCrypto = (ncchAndExHdr[0x18f] & 0x04) !== 0;
-  const exefsAbsOff = part0Off + nv.getUint32(0x1a0, true) * 0x200;
+  const exefsMediaOff = nv.getUint32(0x1a0, true);
+  if (exefsMediaOff === 0) {
+    throw new Error('En-tête NCCH invalide (offset ExeFS nul).');
+  }
+  const exefsAbsOff = part0Off + exefsMediaOff * 0x200;
   const meta = CTR_TITLES[titleId] ?? null;
 
   return {
@@ -182,8 +200,8 @@ export async function parse3dsHeaderFromSlices(
     throw new Error(`En-tête ExeFS hors limites (0x${exefsAbsOff.toString(16)}).`);
   }
   const exefsHdr = await readSlice(exefsAbsOff, exefsAbsOff + 0x200);
-  const { codeOffsetInFile, codeSizeInFile } = parseExefsCodeEntry(exefsHdr, exefsAbsOff, totalFileSize);
-  return { ...info, codeOffsetInFile, codeSizeInFile };
+  const { codeOffsetInFile, codeSizeInFile, codeSha256 } = parseExefsCodeEntry(exefsHdr, exefsAbsOff, totalFileSize);
+  return { ...info, codeOffsetInFile, codeSizeInFile, codeSha256 };
 }
 
 // Encode an integer as nearest ARM rotated 12-bit immediate (imm8 ROR 2*rot)

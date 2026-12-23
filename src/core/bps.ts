@@ -96,6 +96,11 @@ export function encodeBpsPatch(
   patchedBytes: Uint8Array,
   hunks: PatchHunk[]
 ): Uint8Array {
+  if (sourceBytes.length !== patchedBytes.length) {
+    throw new Error(
+      `Taille BPS incompatible : source (${sourceBytes.length} o) != cible (${patchedBytes.length} o).`
+    );
+  }
   return encodeBpsFromHunks(
     sourceBytes.length,
     computeCrc32(sourceBytes),

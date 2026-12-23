@@ -14,6 +14,7 @@ import { readAscii } from '../bytes.ts';
 import { GBA_STUB_MAGIC, UNBOUNDED_ROLLS } from '../constants.ts';
 import { encodeIpsPatch, type PatchHunk } from '../ips.ts';
 import { computeRerollPlan, type RerollPlan } from '../math.ts';
+import { assertDifferentialPatch } from '../patch-validator.ts';
 import { detectGbaPlugin } from '../plugins/registry.ts';
 import type { GbaHookPluginData } from '../plugins/gba-cfru.ts';
 
@@ -282,19 +283,52 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
   const rngStateAddr = randomOffset !== null ? findRngStateAddress(bytes, randomOffset) : null;
   const freeSpaceOffset = findFreeSpace(bytes, GBA_STUB_SIZE);
 
+  const validateGbaPluginData = (d: GbaHookPluginData): string | null => {
+    if (
+      !Number.isInteger(d.hookOffset) ||
+      !Number.isInteger(d.returnOffset) ||
+      !Number.isInteger(d.freeSpaceOffset) ||
+      d.hookOffset < 0 ||
+      d.returnOffset <= d.hookOffset ||
+      d.freeSpaceOffset < 0 ||
+      (d.hookOffset & 1) !== 0 ||
+      (d.returnOffset & 1) !== 0 ||
+      (d.freeSpaceOffset & 3) !== 0 ||
+      d.returnOffset > bytes.length ||
+      d.freeSpaceOffset + GBA_STUB_SIZE > bytes.length ||
+      d.returnOffset - d.hookOffset < 8
+    ) {
+      return 'Sortie plugin GBA rejetée : offsets ou alignement hors limites.';
+    }
+    const hookEnd = d.returnOffset;
+    const freeEnd = d.freeSpaceOffset + GBA_STUB_SIZE;
+    if (d.hookOffset < freeEnd && d.freeSpaceOffset < hookEnd) {
+      return 'Sortie plugin GBA rejetée : chevauchement entre le hook et la zone libre.';
+    }
+    const ptrRef = findRomPointerIntoRange(bytes, d.freeSpaceOffset, GBA_STUB_SIZE);
+    if (ptrRef !== null) {
+      warnings.push(
+        `Attention : un pointeur ROM à 0x${ptrRef.toString(16).toUpperCase()} référence le bloc 0xFF candidat du plugin (0x${d.freeSpaceOffset.toString(16).toUpperCase()}).`
+      );
+    }
+    return null;
+  };
+
   const pluginHit = detectGbaPlugin({ bytes, header, randomOffset, freeSpaceOffset });
   if (pluginHit && pluginHit.plugin.priority >= 100) {
     const d = pluginHit.detection.data as GbaHookPluginData;
+    const pluginErr = validateGbaPluginData(d);
     const pluginRngState = findRngStateAddress(bytes, d.randomOffset) ?? rngStateAddr;
     if (pluginHit.detection.warnings) warnings.push(...pluginHit.detection.warnings);
+    if (pluginErr) warnings.push(pluginErr);
     if (pluginRngState === null) warnings.push('Adresse RAM gRngValue introuvable dans le pool de Random().');
     return {
       header,
       randomOffset: d.randomOffset,
       rngStateAddr: pluginRngState,
-      hookOffset: d.hookOffset,
-      returnOffset: d.returnOffset,
-      freeSpaceOffset: d.freeSpaceOffset,
+      hookOffset: pluginErr ? null : d.hookOffset,
+      returnOffset: pluginErr ? null : d.returnOffset,
+      freeSpaceOffset: pluginErr ? null : d.freeSpaceOffset,
       alreadyPatched: alreadyPatched || pluginHit.detection.alreadyPatched,
       existingExtraRolls,
       stubRegisters: { rBase: d.rBase, rOut: d.rOut, otIdSpOffset: d.otIdSpOffset },
@@ -303,7 +337,7 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
         pluginName: pluginHit.detection.pluginName,
         summary: pluginHit.detection.summary,
       },
-      readyToPatch: !alreadyPatched && !pluginHit.detection.alreadyPatched && pluginRngState !== null,
+      readyToPatch: !alreadyPatched && !pluginHit.detection.alreadyPatched && pluginErr === null && pluginRngState !== null,
       warnings,
     };
   }
@@ -312,16 +346,18 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
 
   if (hook === null && pluginHit) {
     const d = pluginHit.detection.data as GbaHookPluginData;
+    const pluginErr = validateGbaPluginData(d);
     const pluginRngState = findRngStateAddress(bytes, d.randomOffset) ?? rngStateAddr;
     if (pluginHit.detection.warnings) warnings.push(...pluginHit.detection.warnings);
+    if (pluginErr) warnings.push(pluginErr);
     if (pluginRngState === null) warnings.push('Adresse RAM gRngValue introuvable dans le pool de Random().');
     return {
       header,
       randomOffset: d.randomOffset,
       rngStateAddr: pluginRngState,
-      hookOffset: d.hookOffset,
-      returnOffset: d.returnOffset,
-      freeSpaceOffset: d.freeSpaceOffset,
+      hookOffset: pluginErr ? null : d.hookOffset,
+      returnOffset: pluginErr ? null : d.returnOffset,
+      freeSpaceOffset: pluginErr ? null : d.freeSpaceOffset,
       alreadyPatched: alreadyPatched || pluginHit.detection.alreadyPatched,
       existingExtraRolls,
       stubRegisters: { rBase: d.rBase, rOut: d.rOut, otIdSpOffset: d.otIdSpOffset },
@@ -330,7 +366,7 @@ export function analyzeGbaRom(bytes: Uint8Array): GbaAnalysis {
         pluginName: pluginHit.detection.pluginName,
         summary: pluginHit.detection.summary,
       },
-      readyToPatch: !alreadyPatched && !pluginHit.detection.alreadyPatched && pluginRngState !== null,
+      readyToPatch: !alreadyPatched && !pluginHit.detection.alreadyPatched && pluginErr === null && pluginRngState !== null,
       warnings,
     };
   }
@@ -406,6 +442,11 @@ export function patchGbaRom(
     analysis.stubRegisters
   );
   const hookBytes = encodeThumbLongJump(analysis.hookOffset, analysis.freeSpaceOffset);
+  if (hookBytes.length > analysis.returnOffset - analysis.hookOffset) {
+    throw new Error(
+      `Fenêtre de hook GBA trop étroite (${analysis.returnOffset - analysis.hookOffset} o < ${hookBytes.length} o).`
+    );
+  }
 
   const patched = new Uint8Array(sourceBytes);
   const hookLabel = analysis.pluginMatch
@@ -430,6 +471,7 @@ export function patchGbaRom(
   for (const hunk of hunks) {
     patched.set(hunk.after, hunk.offset);
   }
+  assertDifferentialPatch(sourceBytes, patched, hunks);
 
   const fitsIps = hunks.every((h) => h.offset + h.after.length <= 0xffffff);
   const ipsPatch = fitsIps ? encodeIpsPatch(hunks, sourceBytes) : null;

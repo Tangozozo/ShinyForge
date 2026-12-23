@@ -6,7 +6,7 @@ import type { PatchHunk } from '../ips.ts';
 import { findPattern, parseHexPattern } from '../plugins/matcher.ts';
 import { SeededRng } from './rng.ts';
 import { isRandomizerActive, matchRandomizerPreset, type RandomizerConfig } from './types.ts';
-import { pickAcyclicEvolutionTarget, type EvolutionGraph } from './validator.ts';
+import { pickAcyclicEvolutionTarget, validateEvolutionGraph, type EvolutionGraph } from './validator.ts';
 
 const GEN3_SPECIES_COUNT = 412; // 0..411 (252..276 are unused "??????????" slots)
 const BASE_STAT_SIZE = 28;
@@ -371,6 +371,14 @@ export function applyGbaRandomizer(
             summary.evosRandomized++;
           }
         }
+      }
+    }
+    if (config.randomizeEvolutions) {
+      const evoCheck = validateEvolutionGraph(evoGraph);
+      if (!evoCheck.ok) {
+        throw new Error(
+          `Validation graphe d'évolutions GBA échouée (${evoCheck.selfLoops.length} auto-boucle(s), ${evoCheck.cycles.length} cycle(s)).`
+        );
       }
     }
     if (summary.tradeEvosFixed > 0 || summary.evosRandomized > 0) {

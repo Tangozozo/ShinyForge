@@ -74,13 +74,52 @@ export function renderAsmTable(tbody: HTMLElement, lines: readonly AsmLine[]): v
   tbody.replaceChildren(frag);
 }
 
+export interface InspectorIntegrityHashes {
+  sourceLabel: string;
+  sourceSha256: string | null;
+  targetLabel: string;
+  targetSha256: string | null;
+  internalCheck?: string | null;
+}
+
 export function renderHexDiff(
   container: HTMLElement,
   hunks: readonly PatchHunk[],
   maxShow = 30,
-  locale: Locale = 'fr'
+  locale: Locale = 'fr',
+  integrity?: InspectorIntegrityHashes | null
 ): void {
   const frag = document.createDocumentFragment();
+  if (integrity && (integrity.sourceSha256 || integrity.targetSha256 || integrity.internalCheck)) {
+    const details = document.createElement('details');
+    details.className = 'diff-section';
+    const summary = document.createElement('summary');
+    summary.className = 'diff-header';
+    summary.textContent =
+      locale === 'en'
+        ? 'SHA-256 — Independent integrity verification (optional)'
+        : 'SHA-256 — Vérification indépendante d’intégrité (facultatif)';
+    details.appendChild(summary);
+    if (integrity.internalCheck) {
+      const chk = document.createElement('div');
+      chk.className = 'diff-line';
+      chk.textContent = integrity.internalCheck;
+      details.appendChild(chk);
+    }
+    if (integrity.sourceSha256) {
+      const srcLine = document.createElement('div');
+      srcLine.className = 'diff-line diff-del';
+      srcLine.textContent = `${integrity.sourceLabel} : ${integrity.sourceSha256}`;
+      details.appendChild(srcLine);
+    }
+    if (integrity.targetSha256) {
+      const dstLine = document.createElement('div');
+      dstLine.className = 'diff-line diff-add';
+      dstLine.textContent = `${integrity.targetLabel} : ${integrity.targetSha256}`;
+      details.appendChild(dstLine);
+    }
+    frag.appendChild(details);
+  }
   const shown = hunks.slice(0, maxShow);
   const bytesWord = locale === 'en' ? 'bytes' : 'octets';
   for (const hunk of shown) {

@@ -11,7 +11,7 @@ import {
 import type { SliceReader } from '../nds/overlays.ts';
 import { SeededRng } from './rng.ts';
 import { isRandomizerActive, matchRandomizerPreset, type RandomizerConfig } from './types.ts';
-import { pickAcyclicEvolutionTarget, type EvolutionGraph } from './validator.ts';
+import { pickAcyclicEvolutionTarget, validateEvolutionGraph, type EvolutionGraph } from './validator.ts';
 
 interface NdsNarcPaths {
   gen: 4 | 5;
@@ -238,11 +238,19 @@ export async function applyNdsRandomizerFromSlices(
       }
     }
 
+    if (config.randomizeEvolutions) {
+      const evoCheck = validateEvolutionGraph(evoGraph);
+      if (!evoCheck.ok) {
+        throw new Error(
+          `Validation graphe d'évolutions NDS échouée (${evoCheck.selfLoops.length} auto-boucle(s), ${evoCheck.cycles.length} cycle(s)).`
+        );
+      }
+    }
     if (summary.tradeEvosFixed > 0 || summary.evosRandomized > 0) {
       hunks.push({
         offset: index.evo.romOffset,
         label: `NARC evo (${summary.tradeEvosFixed} QoL échange, ${summary.evosRandomized} aléatoires)`,
-        before: narc.bytes.slice(0, Math.min(16, narc.bytes.length)),
+        before: narc.bytes.slice(),
         after: patched,
       });
     }
@@ -324,7 +332,7 @@ export async function applyNdsRandomizerFromSlices(
       hunks.push({
         offset: index.personal.romOffset,
         label: `NARC personal (${summary.statsShuffled} stats, ${summary.typesRandomized} types, ${summary.abilitiesChanged} talents)`,
-        before: narc.bytes.slice(0, Math.min(16, narc.bytes.length)),
+        before: narc.bytes.slice(),
         after: patched,
       });
     }
@@ -418,19 +426,22 @@ export async function applyNdsRandomizerFromSlices(
       const td = trDataNarc.entries[t];
       const tp = trPokeNarc.entries[t];
       if (!td || !tp || td.size < 4 || tp.size < 8) continue;
+      const flags = trDataNarc.bytes[td.offset];
       const partyCount = trDataNarc.bytes[td.offset + 3];
       if (partyCount < 1 || partyCount > 6) continue;
-      const stride = Math.floor(tp.size / partyCount);
-      if (stride < 8) continue;
+      const stride = 8 + ((flags & 1) !== 0 ? 8 : 0) + ((flags & 2) !== 0 ? 2 : 0);
+      if (stride * partyCount > tp.size) continue;
 
       for (let i = 0; i < partyCount; i++) {
         const monOff = tp.offset + i * stride;
         if (monOff + 6 > patchedPoke.length) break;
+        let changed = false;
         if (config.trainerLevelBoostPct > 0) {
           const lvl = view.getUint16(monOff + 2, true);
           if (lvl >= 1 && lvl <= 100) {
             const boosted = Math.max(1, Math.min(100, Math.round(lvl * (1 + config.trainerLevelBoostPct / 100))));
             view.setUint16(monOff + 2, boosted, true);
+            changed = true;
           }
         }
         if (config.trainers !== 'off') {
@@ -450,9 +461,10 @@ export async function applyNdsRandomizerFromSlices(
               nextSp = rng.pick(speciesPool);
             }
             view.setUint16(monOff + 4, nextSp, true);
+            changed = true;
           }
         }
-        summary.trainerMonsChanged++;
+        if (changed) summary.trainerMonsChanged++;
       }
     }
 
@@ -460,7 +472,7 @@ export async function applyNdsRandomizerFromSlices(
       hunks.push({
         offset: index.trpoke.romOffset,
         label: `NARC trpoke (${summary.trainerMonsChanged} Pokémon dresseurs, boost +${config.trainerLevelBoostPct} %)`,
-        before: trPokeNarc.bytes.slice(0, Math.min(16, trPokeNarc.bytes.length)),
+        before: trPokeNarc.bytes.slice(),
         after: patchedPoke,
       });
     }

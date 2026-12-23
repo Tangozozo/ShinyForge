@@ -11,14 +11,29 @@ export interface ZipEntry {
 const encoder = new TextEncoder();
 
 export function buildStoredZip(entries: readonly ZipEntry[]): Uint8Array {
+  if (entries.length > 0xffff) {
+    throw new Error(`Archive ZIP32 : trop d'entrées (${entries.length} > 65535).`);
+  }
   const localChunks: Uint8Array[] = [];
   const centralChunks: Uint8Array[] = [];
   let offset = 0;
 
   for (const entry of entries) {
-    const cleanPath = entry.path.replace(/^\/+/, '');
-    const nameBytes = encoder.encode(cleanPath);
+    const normalized = entry.path.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (
+      normalized.length === 0 ||
+      normalized.split('/').some((seg) => seg === '..' || seg === '.')
+    ) {
+      throw new Error(`Chemin ZIP invalide ou non sûr : "${entry.path}".`);
+    }
+    const nameBytes = encoder.encode(normalized);
+    if (nameBytes.length > 0xffff) {
+      throw new Error(`Nom d'entrée ZIP trop long (${nameBytes.length} > 65535 o).`);
+    }
     const data = entry.data;
+    if (data.length > 0xffffffff || offset > 0xffffffff) {
+      throw new Error('Limite ZIP32 (4 Gio) dépassée.');
+    }
     const crc = computeCrc32(data);
 
     // Local File Header (30 bytes + name + data)
