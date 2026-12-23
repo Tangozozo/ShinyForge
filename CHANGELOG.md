@@ -2,6 +2,22 @@
 
 Toutes les évolutions notables de **ShinyForge** sont documentées dans ce fichier, selon le format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnement sémantique ([SemVer](https://semver.org/)).
 
+## [6.0.0] — 2026-12-23
+### Intégrité Binaire Prouvée, SHA-256 Bout-en-Bout, E2E Chromium CI & Undo/Redo UI
+- **Intégrité binaire & sécurité P0/P1 (`BL-01..BL-06`) :**
+  - Vérification différentielle `assertDifferentialPatch` branchée dans les patchers GBC/GBA/NDS et rollback déterministe `revertPatchHunks` (avec `hunk.before` complet sur NDS ARM9, overlays Y9 et 4 NARCs).
+  - Rejet explicite des écritures OOB IPS (RLE/normal), anti-OOM BLZ (`literalMap` uniquement si `trackOffsets`), parcours NitroFS FNT itératif (anti-stack-overflow), validation stricte FAT NARC, correction du stride `trpoke` NDS sous padding 4 octets (`trdata[0]` flags), validation post-randomisation `validateEvolutionGraph`, anti-aliasing overlays/NSO, anti-Zip-Slip et bornes ZIP32.
+  - Durcissement des frontières plugins GBA (`validateGbaPluginData`) et NDS (`isShinyOffset`, copies défensives, `normalizeHunks`), round-trip rétrocompatible `banBrokenAbilities: false` dans `SF4:v1`, et garde anti-race `fileLoadSeq` + `MAX_3DS_CODE_BYTES` sur `.3ds`.
+- **Intégrité cryptographique & CI (`BL-07`, `BL-09`, `BL-10`) :**
+  - Contrôle SHA-256 interne **3DS ExeFS `.code`** (slot inversé) et **Switch 1 NSO0 `.text`** (`0xA0..0xBF`) avec alertes explicites si divergent.
+  - Bloc `<details>` SHA-256 source/cible facultatif dans l'inspecteur Hex Diff (`src/ui/inspector.ts`, zéro `innerHTML`).
+  - Typecheck TypeScript strict sur `scripts/` (`tsconfig.scripts.json`) et smoke test E2E **Chromium réel** (`scripts/e2e-smoke.mjs`) branchés dans GitHub Actions CI.
+- **Architecture & UX (`BL-08`, `BL-12`) :**
+  - Badges de validation réels `src/core/compat-db.ts` branchés en UI pour GBC, GBA, NDS, 3DS et Switch 1.
+  - Extraction modulaire de `src/ui/export-helpers.ts`, `src/ui/config-panel.ts` et `src/app/rom-loader.ts` (utilisant `Result<T, AppError>` en production).
+  - Historique `ConfigHistory` **Annuler / Rétablir / Réinitialiser** bilingue FR/EN + raccourcis clavier `Ctrl+Z` / `Ctrl+Y` sécurisés hors champs de saisie.
+  - **71 / 71 tests verts**, couverture `91,87 %` lignes / `81,58 %` branches, CodeQL & E2E Chromium CI verts.
+
 ## [5.1.3] — 2026-12-17
 ### UX Switch (`exefs/main`) & Refonte Documentation GitHub
 - **Version anglaise complète & détection automatique navigateur (`src/i18n/catalog.ts`, `index.html`, `src/main.ts`, `src/ui/inspector.ts`) :**

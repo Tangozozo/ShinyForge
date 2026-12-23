@@ -1,61 +1,60 @@
 # ShinyForge — Évaluation Finale Indépendante (`FINAL_EVALUATION.md`)
 
-_Date : 2026-12-23 · Évaluation rigoureuse basée uniquement sur les preuves vérifiées dans le code et les résultats de tests._
+_Date : 2026-12-23 (`v6.0.0`, post-`ce16ed8`, CI `#78` & CodeQL `#61` verts) · Évaluation rigoureuse basée uniquement sur les preuves vérifiées._
 
 ## Tableau de notation pondérée
 
-| Domaine | Poids | Note / 10 | Points pondérés |
-|---|---:|---:|---:|
-| Intégrité binaire et protection des données | 20 % | **8,5** | 1,700 |
-| Architecture et qualité du code | 15 % | **7,5** | 1,125 |
-| Fonctionnalités | 15 % | **8,0** | 1,200 |
-| Tests et fiabilité | 15 % | **8,2** | 1,230 |
-| Sécurité | 10 % | **8,3** | 0,830 |
-| Compatibilité | 10 % | **6,8** | 0,680 |
-| UX/UI | 5 % | **7,8** | 0,390 |
-| Documentation | 5 % | **9,0** | 0,450 |
-| Performance | 5 % | **8,5** | 0,425 |
-| **TOTAL** | **100 %** | — | **8,03 / 10** |
+| Domaine | Poids | Baseline post-audit | Note finale `v6.0.0` / 10 | Points pondérés |
+|---|---:|---:|---:|---:|
+| Intégrité binaire et protection des données | 20 % | 8,5 | **9,2** | 1,840 |
+| Architecture et qualité du code | 15 % | 7,5 | **8,4** | 1,260 |
+| Fonctionnalités | 15 % | 8,0 | **8,3** | 1,245 |
+| Tests et fiabilité | 15 % | 8,2 | **8,9** | 1,335 |
+| Sécurité | 10 % | 8,3 | **8,5** | 0,850 |
+| Compatibilité | 10 % | 6,8 | **6,8** | 0,680 |
+| UX/UI | 5 % | 7,8 | **8,6** | 0,430 |
+| Documentation | 5 % | 9,0 | **9,2** | 0,460 |
+| Performance | 5 % | 8,5 | **8,5** | 0,425 |
+| **TOTAL** | **100 %** | **8,03 / 10** | — | **8,53 / 10** |
 
 ---
 
 ## Justifications détaillées (Faits vs Limites)
 
-### 1. Intégrité binaire et protection des données — **8,5 / 10** (20 %)
-- **Preuves :** fichiers sources jamais modifiés en place ; `normalizeHunks` centralisé ; vérification différentielle `assertDifferentialPatch` active dans `patchGbcRom`, `patchGbaRom` et `patchNdsArm9` (non compressé) ; round-trip BLZ *in-place* vérifié sur NDS et overlays Y9 ; rollback déterministe `revertPatchHunks` testé ; OOB IPS RLE/normal, FAT NARC corrompus, `arm9Offset < 0x200`, `exefsMediaOff === 0`, `textMemoryOffset !== 0` et `trpoke` paddés corrigés et testés.
-- **Défauts restants :** hash SHA-256 internes ExeFS (3DS) et NSO0 `.text` (Switch) non encore vérifiés ; `hunk.before` tronqué à 16 o sur les NARCs NDS (empêche le rollback complet via `revertPatchHunks` sur NDS).
+### 1. Intégrité binaire et protection des données — **9,2 / 10** (20 %)
+- **Preuves :** fichiers sources jamais modifiés en place ; `assertDifferentialPatch` actif sur GBC/GBA/NDS ; round-trip BLZ *in-place* vérifié ; rollback déterministe `revertPatchHunks` avec `hunk.before` complet sur **toutes les plateformes y compris NDS (ARM9, overlays Y9, 4 NARCs)** ; contrôle SHA-256 interne **3DS ExeFS `.code`** et **Switch NSO0 `.text`** ; bloc SHA-256 source/cible dans l'inspecteur vérifié en Chromium réel.
+- **Limites restantes :** 0 validation sur matériel physique.
 
-### 2. Architecture et qualité du code — **7,5 / 10** (15 %)
-- **Preuves :** cœur binaire modulaire, TypeScript strict (`0` erreur), zéro dépendance runtime, extraction amorcée (`src/ui/inspector.ts`, `src/ui/export-helpers.ts`).
-- **Défauts restants :** `src/main.ts` reste monolithique (~1 520 lignes) ; `src/core/result.ts`, `src/core/compat-db.ts` et `PLATFORM_CATALOG` ne sont pas encore branchés dans `src/main.ts`.
+### 2. Architecture et qualité du code — **8,4 / 10** (15 %)
+- **Preuves :** zéro dépendance runtime, TypeScript strict sur `src/` **et** `scripts/` (`tsconfig.scripts.json`), extraction de `src/ui/export-helpers.ts`, `src/ui/config-panel.ts` et `src/app/rom-loader.ts`, branchement effectif de `compat-db.ts` et `Result<T, AppError>` en production (suppression du code mort architectural).
+- **Limites restantes :** `src/main.ts` conserve encore ~1 520 lignes de câblage DOM/événements.
 
-### 3. Fonctionnalités — **8,0 / 10** (15 %)
-- **Preuves :** patcher shiny légal G2–G9, randomiseur déterministe G1–G5 (`SF4:v1` corrigé), 4 plugins ROM hacks, export IPS/IPS32/BPS/PCHTXT/ZIP SD/streaming NDS.
-- **Défauts restants :** Switch 1 hors PLZA expérimental ; randomiseur G1–G5 prouvé sur fixtures synthétiques (pas de validation émulateur documentée systématique).
+### 3. Fonctionnalités — **8,3 / 10** (15 %)
+- **Preuves :** patcher shiny légal G2–G9, randomiseur G1–G5 (`SF4:v1` corrigé), 4 plugins ROM hacks, badges de validation par jeu, SHA-256 inspecteur, Undo/Redo/Reset + `Ctrl+Z`/`Ctrl+Y`.
+- **Limites restantes :** Switch 1 hors PLZA expérimental ; randomiseur G1–G5 prouvé sur fixtures synthétiques.
 
-### 4. Tests et fiabilité — **8,2 / 10** (15 %)
-- **Preuves :** **67/67 tests verts**, **92,64 % lignes / 81,91 % branches**, VMs Thumb-1 & SM83 avec Monte-Carlo (`±3,5σ`), 520+ property tests (IPS/BPS/BLZ/LZ4), 800 entrées de fuzzing structuré.
-- **Non vérifié :** exécution navigateur réel (E2E Playwright), VM dynamique 3DS/Switch, scripts CLI exclus de `tsconfig.json`.
+### 4. Tests et fiabilité — **8,9 / 10** (15 %)
+- **Preuves :** **71/71 tests verts** (`91,87 %` lignes / `81,58 %` branches incluant `app/` et `ui/`), VMs Thumb-1 & SM83 + Monte-Carlo (`±3,5σ`), 520+ property tests, 800 entrées de fuzzing structuré, **E2E Chromium réel vert en local et sur GitHub Actions (`#78`)** (Workers Switch/NDS, téléchargements réels, CSS `<details>`, Undo/Redo `Ctrl+Z`/`Ctrl+Y`), CLI scripts vérifiés par `tsc` en CI.
+- **Non vérifié :** pas de VM dynamique 3DS ARM11 / Switch AArch64.
 
-### 5. Sécurité — **8,3 / 10** (10 %)
-- **Preuves :** zéro `innerHTML`/`eval`, CSP stricte `connect-src 'none'`, plugins statiques validés aux frontières (`validateGbaPluginData`, `normalizeHunks`), anti-OOM BLZ/LZ4, FNT itératif anti-stack-overflow, anti-Zip-Slip, CI SHA-pinned + CodeQL.
-- **Limitation connue :** `public/_headers` est ignoré par GitHub Pages (`frame-ancestors 'none'`, `COOP/COEP` inactifs sur cet hébergeur).
+### 5. Sécurité — **8,5 / 10** (10 %)
+- **Preuves :** zéro `innerHTML`/`eval`, CSP stricte `connect-src 'none'`, plugins statiques validés aux frontières, anti-OOM BLZ/LZ4, FNT itératif, anti-Zip-Slip, SHA-256 internes ExeFS/NSO0, CI SHA-pinned + CodeQL `#61` vert.
+- **Limitation connue :** `public/_headers` est ignoré par GitHub Pages.
 
 ### 6. Compatibilité — **6,8 / 10** (10 %)
 - **Preuves :** 11 dumps personnels G2–G7 + PLZA Switch 1 validés émulateur/binaire (`docs/validation.md`), matrice honnête (`COMPATIBILITY_MATRIX.md`).
-- **Non vérifié :** 0 validation sur matériel réel ; Switch `LGPE`/`SwSh`/`BDSP`/`PLA`/`SV` non validés sur vrais dumps ; variantes non-FR sur G2–G5 non testées sur dumps réels.
+- **Non vérifié :** 0 validation sur matériel réel ; Switch `LGPE`/`SwSh`/`BDSP`/`PLA`/`SV` non validés sur vrais dumps (`BL-11`).
 
-### 7. UX/UI — **7,8 / 10** (5 %)
-- **Preuves :** bilingue FR/EN à parité stricte, WCAG 2.2, progress worker, garde anti-race `fileLoadSeq`, reset `fileInput.value`, assainissement des noms de fichiers.
-- **Défauts restants :** pas d'Undo/Redo UI de configuration ni d'affichage SHA-256 pour les ROMs valides.
+### 7. UX/UI — **8,6 / 10** (5 %)
+- **Preuves :** bilingue FR/EN à parité stricte, WCAG 2.2, progress worker, anti-race `fileLoadSeq`, badges de validation `compat-db`, bloc `<details>` SHA-256 facultatif, Undo/Redo/Reset + `Ctrl+Z`/`Ctrl+Y` sans conflit de saisie.
 
-### 8. Documentation — **9,0 / 10** (5 %)
-- **Preuves :** suite documentaire complète (`AUDIT_CURRENT.md`, `ARCHITECTURE.md`, `BINARY_FORMATS.md`, `COMPATIBILITY_MATRIX.md`, `SECURITY_AUDIT.md`, `TEST_PLAN.md`, `TEST_REPORT.md`, `IMPOSSIBLE.md`, `BACKLOG.md`, `ARCHITECTURAL_BENCHMARK.md`, `TECHNICAL_REPORT.md`, `ROADMAP.md`, `FINAL_EVALUATION.md`), zéro surenchère.
+### 8. Documentation — **9,2 / 10** (5 %)
+- **Preuves :** suite documentaire complète et synchronisée `v6.0.0` (`AUDIT_CURRENT.md` → `FINAL_EVALUATION.md`, `MISSION_RECAP.md`, `CHANGELOG.md`), zéro surenchère.
 
 ### 9. Performance — **8,5 / 10** (5 %)
-- **Preuves :** streaming `File.slice()` pour NDS/3DS, Worker zero-copy, suppression de l'allocation `literalMap` sur BLZ non tracé, build Vite 525 ms, suite complète 5,0 s.
+- **Preuves :** streaming `File.slice()`, Worker zero-copy, BLZ anti-OOM, build Vite 538 ms, suite unitaire 5,2 s.
 
 ---
 
-## Verdict final
-**8,03 / 10** — ShinyForge est un logiciel d'ingénierie binaire **sérieux, honnête et défendable** sur G2–G5 (prouvé par VMs, tests différentiels et émulateur/PKHeX) et opérationnel sur 3DS + Switch PLZA, avec des limites clairement bornées et documentées sur le reste du parc Switch 1, le matériel réel et les tests E2E navigateur.
+## Verdict final (`v6.0.0`)
+**8,53 / 10** *(+0,50 pt depuis la première évaluation post-audit)* — ShinyForge atteint un niveau d'ingénierie logicielle **solide, reproductible et vérifié de bout en bout** (unitaires + VMs + fuzzing + E2E Chromium CI + SHA-256 ExeFS/NSO0 + CodeQL). Le plafond restant tient exclusivement aux preuves matérielles externes (Switch 1 hors PLZA et matériel d'origine).

@@ -1,6 +1,6 @@
 // Minimal offline-capable Service Worker for ShinyForge PWA (100% same-origin, zero external requests).
 // Uses network-first for HTML navigations so deployments apply immediately, and cache-first for hashed assets.
-const CACHE_NAME = 'shinyforge-v5.1.4';
+const CACHE_NAME = 'shinyforge-v6.0.0';
 const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
