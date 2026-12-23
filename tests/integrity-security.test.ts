@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { analyzeGbOrGbaBuffer, detectRomFileBucket, loadAndAnalyzeCtrFile } from '../src/app/rom-loader.ts';
 import { encodeBpsPatch } from '../src/core/bps.ts';
 import { readAscii, readAsciiDiagnostic } from '../src/core/bytes.ts';
 import {
@@ -649,4 +650,30 @@ test('v5.3 Architecture & Compat UI (BL-08): compat-db builds bilingual validati
   assert.equal(els.denomInput.value, '100');
   assert.equal(els.randoSeedInput.value, 'SHINY-2026');
   assert.equal(els.chkRandoStats.checked, false);
+});
+
+test('v5.3 Rom Loader (BL-08): detectRomFileBucket & loaders return typed Result<T, AppError> for valid/rejected inputs', async () => {
+  const nsp = detectRomFileBucket('game.nsp', new Uint8Array(4));
+  assert.equal(nsp.ok, false);
+  if (!nsp.ok) assert.equal(nsp.error.kind, 'encrypted-rom');
+
+  const npdm = detectRomFileBucket('main.npdm', new Uint8Array(4));
+  assert.equal(npdm.ok, false);
+  if (!npdm.ok) assert.equal(npdm.error.kind, 'unsupported-format');
+
+  const nso = detectRomFileBucket('custom', new Uint8Array([0x4e, 0x53, 0x4f, 0x30]));
+  assert.equal(nso.ok, true);
+  if (nso.ok) assert.equal(nso.value, 'nx');
+
+  const badGba = analyzeGbOrGbaBuffer('bad.gba', new Uint8Array(16));
+  assert.equal(badGba.ok, false);
+
+  const hugeCtr = await loadAndAnalyzeCtrFile(
+    'code.bin',
+    40 * 1024 * 1024,
+    async () => new Uint8Array(0),
+    async () => new Uint8Array(0)
+  );
+  assert.equal(hugeCtr.ok, false);
+  if (!hugeCtr.ok) assert.equal(hugeCtr.error.kind, 'oom');
 });

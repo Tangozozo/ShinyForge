@@ -2,18 +2,18 @@ import './style.css';
 import { computeGbcShinyThreshold } from './core/asm/sm83.ts';
 import type { AssembledStub } from './core/asm/thumb.ts';
 import { encodeBpsPatch } from './core/bps.ts';
+import {
+  analyzeGbOrGbaBuffer,
+  detectRomFileBucket,
+  loadAndAnalyzeCtrFile,
+  MAX_GB_GBA_BYTES,
+  MAX_NDS_ARM9_BYTES,
+} from './app/rom-loader.ts';
 import { buildCompatMetaRow } from './core/compat-db.ts';
 import {
-  analyze3dsCode,
-  autoDecompress3dsCode,
-  decompress3dsCodeIfNeeded,
   encodeArmImm12,
-  MAX_3DS_CODE_BYTES,
-  parse3dsHeaderFromSlices,
   patch3dsCode,
-  verify3dsExefsCodeHash,
   type CtrAnalysis,
-  type CtrContainerInfo,
 } from './core/ctr/patcher.ts';
 import {
   buildCtrDiagnostic,
@@ -25,8 +25,8 @@ import {
   formatDiagnosticMarkdown,
   type DiagnosticReport,
 } from './core/diagnostic.ts';
-import { analyzeGbaRom, patchGbaRom, type GbaAnalysis } from './core/gba/patcher.ts';
-import { analyzeGbcRom, patchGbcRom, type GbcAnalysis } from './core/gbc/patcher.ts';
+import { patchGbaRom, type GbaAnalysis } from './core/gba/patcher.ts';
+import { patchGbcRom, type GbcAnalysis } from './core/gbc/patcher.ts';
 import { encodeIpsPatch, type PatchHunk } from './core/ips.ts';
 import { computeHuntStats, computeRerollPlan } from './core/math.ts';
 import { buildStreamingNdsBlob } from './core/nds/streaming.ts';
@@ -55,15 +55,11 @@ import { isNsoBuffer, MAX_NSO_FILE_BYTES, verifyNsoBufferTextHash } from './core
 import { analyzeSwitchNso, patchSwitchNso, type NxAnalysis } from './core/nx/patcher.ts';
 import {
   applyGbRandomizer,
-  detectGbGen1Header,
-  scanGbcGen2Tables,
-  scanGbGen1Tables,
   type GbGen1Header,
   type GbRandomizerTables,
 } from './core/randomizer/gb.ts';
 import {
   applyGbaRandomizer,
-  scanGbaRandomizerTables,
   type GbaRandomizerTables,
 } from './core/randomizer/gba.ts';
 import {
@@ -310,9 +306,6 @@ function fmtSize(n: number): string {
   const kb = currentLocale === 'en' ? 'KB' : 'Ko';
   return n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} ${mb}` : `${(n / 1024).toFixed(0)} ${kb}`;
 }
-
-const MAX_GB_GBA_BYTES = 32 * 1024 * 1024;
-const MAX_NDS_ARM9_BYTES = 16 * 1024 * 1024;
 
 let appState: AppState = { phase: 'idle' };
 function setAppState(next: AppState) {
@@ -911,26 +904,16 @@ async function handleFile(file: File) {
   renderDiagnostic(null);
 
   try {
-    if (/\.(nsp|xci|nsz|xcz)$/i.test(file.name)) {
-      throw new Error(tr('err.switchEncrypted'));
-    }
-    if (/\.npdm$/i.test(file.name)) {
-      throw new Error(tr('err.switchNpdm'));
-    }
-
     // Peek first 4 bytes to detect Switch NSO0 (`exefs/main` without extension or `.nso`)
     const magicPeek = new Uint8Array(await file.slice(0, 4).arrayBuffer());
     if (seq !== fileLoadSeq) return;
-    const looksLikeNso =
-      (magicPeek.length === 4 &&
-        magicPeek[0] === 0x4e &&
-        magicPeek[1] === 0x53 &&
-        magicPeek[2] === 0x4f &&
-        magicPeek[3] === 0x30) ||
-      /\.nso$/i.test(file.name) ||
-      /^main$/i.test(file.name);
+    const bucketRes = detectRomFileBucket(file.name, magicPeek);
+    if (!bucketRes.ok) {
+      throw new Error(tr(bucketRes.error.message as I18nKey));
+    }
+    const bucket = bucketRes.value;
 
-    if (looksLikeNso) {
+    if (bucket === 'nx') {
       loadedKind = 'nx';
       if (file.size > MAX_NSO_FILE_BYTES) {
         throw new Error(tr('err.nsoTooBig'));
@@ -993,61 +976,23 @@ async function handleFile(file: File) {
       if (!nxAnalysis.readyToPatch) {
         renderDiagnostic(buildNxDiagnostic(nxAnalysis, await diagHashPromise));
       }
-    } else if (/\.(3ds|bin)$/i.test(file.name)) {
+    } else if (bucket === 'ctr') {
       loadedKind = 'ctr';
-      let info: CtrContainerInfo;
-      let codeDec: Uint8Array;
-      if (/\.3ds$/i.test(file.name)) {
-        info = await parse3dsHeaderFromSlices(
-          async (start, end) => new Uint8Array(await file.slice(start, end).arrayBuffer()),
-          file.size
-        );
-        if (info.encrypted) {
-          codeDec = new Uint8Array(0);
-        } else {
-          if (info.codeSizeInFile > MAX_3DS_CODE_BYTES) {
-            throw new Error(tr('err.codeTooBig'));
-          }
-          const codeRaw = new Uint8Array(
-            await file.slice(info.codeOffsetInFile, info.codeOffsetInFile + info.codeSizeInFile).arrayBuffer()
-          );
-          if (seq !== fileLoadSeq) return;
-          const exefsCheck = await verify3dsExefsCodeHash(info, codeRaw);
-          if (seq !== fileLoadSeq) return;
-          if (exefsCheck.status === 'verified') {
-            loadedInternalHashNote = `ExeFS .code SHA-256 ✓ (${exefsCheck.actual?.slice(0, 16)}…)`;
-          } else if (exefsCheck.status === 'mismatch') {
-            loadedInternalHashNote = `⚠ ExeFS .code SHA-256 divergent`;
-          }
-          codeDec = decompress3dsCodeIfNeeded(codeRaw, info.codeCompressed);
-        }
-      } else {
-        if (file.size > MAX_3DS_CODE_BYTES) {
-          throw new Error(tr('err.codeTooBig'));
-        }
-        const raw = new Uint8Array(await file.arrayBuffer());
-        const auto = autoDecompress3dsCode(raw);
-        info = {
-          sourceKind: 'code.bin',
-          titleId: null,
-          productCode: null,
-          gameName: null,
-          gen: null,
-          encrypted: false,
-          codeCompressed: auto.wasCompressed,
-          codeOffsetInFile: 0,
-          codeSizeInFile: raw.length,
-          fileSize: file.size,
-        };
-        codeDec = auto.data;
+      const ctrRes = await loadAndAnalyzeCtrFile(
+        file.name,
+        file.size,
+        async (start, end) => new Uint8Array(await file.slice(start, end).arrayBuffer()),
+        async () => new Uint8Array(await file.arrayBuffer())
+      );
+      if (seq !== fileLoadSeq) return;
+      if (!ctrRes.ok) {
+        const msg = ctrRes.error.message;
+        throw new Error(msg.startsWith('err.') ? tr(msg as I18nKey) : msg);
       }
+      const { info, codeDec, analysis, internalHashNote } = ctrRes.value;
       loadedBytes = codeDec;
-      ctrAnalysis = analyze3dsCode(info, codeDec);
-      if (loadedInternalHashNote?.startsWith('⚠')) {
-        ctrAnalysis.warnings.push(
-          'Alerte intégrité 3DS : le SHA-256 interne ExeFS de .code ne correspond pas au contenu extrait. Dump potentiellement corrompu.'
-        );
-      }
+      loadedInternalHashNote = internalHashNote;
+      ctrAnalysis = analysis;
 
       const { isRareColorOffset, sites, warnings } = ctrAnalysis;
       const tid = info.titleId ? info.titleId.toUpperCase() : 'TITLE_ID';
@@ -1071,7 +1016,7 @@ async function handleFile(file: File) {
       if (!ctrAnalysis.readyToPatch) {
         renderDiagnostic(buildCtrDiagnostic(ctrAnalysis, await computeSha256Hex(codeDec)));
       }
-    } else if (/\.nds$/i.test(file.name)) {
+    } else if (bucket === 'nds') {
       loadedKind = 'nds';
       const hdrBuf = new Uint8Array(await file.slice(0, 0x200).arrayBuffer());
       const header = parseNdsHeader(hdrBuf, file.size);
@@ -1146,35 +1091,38 @@ async function handleFile(file: File) {
         throw new Error(tr('err.gbTooBig'));
       }
       const bytes = new Uint8Array(await file.arrayBuffer());
-      loadedBytes = bytes;
-      const isGbOrGbc =
-        (bytes.length >= 0x150 && bytes[0x0104] === 0xce && bytes[0x0105] === 0xed) ||
-        /\.gbc?$|\.gb$/i.test(file.name);
-      const detectedGb1 = isGbOrGbc ? detectGbGen1Header(bytes) : null;
-      loadedKind = detectedGb1 ? 'gb1' : isGbOrGbc ? 'gbc' : 'gba';
+      if (seq !== fileLoadSeq) return;
+      const loadedRes = analyzeGbOrGbaBuffer(file.name, bytes);
+      if (!loadedRes.ok) {
+        const msg = loadedRes.error.message;
+        throw new Error(msg.startsWith('err.') ? tr(msg as I18nKey) : msg);
+      }
+      const loaded = loadedRes.value;
+      loadedBytes = loaded.bytes;
+      loadedKind = loaded.kind;
 
-      if (loadedKind === 'gb1' && detectedGb1) {
-        gb1Header = detectedGb1;
-        gbRandoTables = scanGbGen1Tables(bytes);
+      if (loaded.kind === 'gb1') {
+        gb1Header = loaded.header;
+        gbRandoTables = loaded.randoTables;
         if (matchRandomizerPreset(readRandomizerConfig()) === 'off') {
           applyRandomizerPresetToUi('qol');
         }
         renderMetaRows([
           { label: tr('meta.console'), value: tr('rando.scopeGb1') },
-          { label: tr('meta.game'), value: detectedGb1.gameName },
+          { label: tr('meta.game'), value: loaded.header.gameName },
           {
             label: currentLocale === 'en' ? 'Gen 1 Tables' : 'Tables G1',
             value: `${gbRandoTables.tradeEvoOffsets.length} ${currentLocale === 'en' ? 'evo(s)' : 'évo(s)'} · ${gbRandoTables.wildBlockOffsets.length} ${currentLocale === 'en' ? 'area(s)' : 'zone(s)'}`,
           },
-          { label: tr('meta.size'), value: fmtSize(detectedGb1.sizeBytes) },
+          { label: tr('meta.size'), value: fmtSize(loaded.header.sizeBytes) },
         ]);
         addrRandom.textContent = 'N/A (G1)';
         addrHook.textContent = `${gbRandoTables.wildBlockOffsets.length} ${currentLocale === 'en' ? 'areas' : 'zones'}`;
         addrFree.textContent = tr('meta.inPlace');
         renderWarnings([]);
-      } else if (loadedKind === 'gbc') {
-        gbcAnalysis = analyzeGbcRom(bytes);
-        gbRandoTables = scanGbcGen2Tables(bytes);
+      } else if (loaded.kind === 'gbc') {
+        gbcAnalysis = loaded.analysis;
+        gbRandoTables = loaded.randoTables;
         const { header, randomCpuAddr, sites, warnings } = gbcAnalysis;
         renderMetaRows([
           { label: tr('meta.console'), value: 'G2 · Game Boy Color' },
@@ -1192,8 +1140,8 @@ async function handleFile(file: File) {
           renderDiagnostic(buildGbcDiagnostic(gbcAnalysis, await computeSha256Hex(bytes)));
         }
       } else {
-        gbaAnalysis = analyzeGbaRom(bytes);
-        gbaRandoTables = scanGbaRandomizerTables(bytes, gbaAnalysis.header.gameCode);
+        gbaAnalysis = loaded.analysis;
+        gbaRandoTables = loaded.randoTables;
         const { header, randomOffset, hookOffset, freeSpaceOffset, pluginMatch, warnings } = gbaAnalysis;
         const metaRows = [
           { label: tr('meta.console'), value: 'G3 · Game Boy Advance' },
