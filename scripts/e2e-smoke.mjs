@@ -66,6 +66,46 @@ function buildSyntheticSwitchNsoFixture() {
   return nso;
 }
 
+function writeThumbBl(buf, fromOff, targetOff) {
+  const rel = (targetOff - (fromOff + 4)) >> 1;
+  const hi = 0xf000 | ((rel >> 11) & 0x7ff);
+  const lo = 0xf800 | (rel & 0x7ff);
+  const v = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  v.setUint16(fromOff, hi, true);
+  v.setUint16(fromOff + 2, lo, true);
+}
+
+function buildSyntheticNdsG4Fixture() {
+  const rom = new Uint8Array(0xc000); // 0x4000 header/pad + 0x8000 arm9
+  const arm9 = rom.subarray(0x4000, 0xc000);
+  arm9.set([0x21, 0x06, 0xc0, 0xde, 0xde, 0xc0, 0x06, 0x21], 0xbbc);
+  const sdkStr =
+    '[SDK+NINTENDO:DWC2.2.30008.080630.1906_DWC_2_2_PLUS8]\0[SDK+NINTENDO:BACKUP]\0[SDK+UBIQUITOUS:CPS]\0[SDK+UBIQUITOUS:SSL]\0[SDK+Abiosso:libVCT]\0';
+  for (let i = 0; i < sdkStr.length; i++) arm9[0xbc4 + i] = sdkStr.charCodeAt(i);
+  arm9.set([0x08, 0xb5, 0x04, 0x48, 0x00, 0x68], 0x4600);
+  new DataView(arm9.buffer, arm9.byteOffset, arm9.byteLength).setUint32(0x4614, 0x021c0974, true);
+  arm9.set([0x08, 0xb5, 0x01, 0x21], 0x4700);
+  writeThumbBl(arm9, 0x4704, 0x4618);
+  arm9.set([0x00, 0x1d, 0x08, 0xbd], 0x4708);
+  const base = 0x5000;
+  arm9.set([0x0c, 0x98, 0x00, 0x28, 0x07, 0xd1], base);
+  writeThumbBl(arm9, base + 6, 0x4200);
+  arm9.set([0x04, 0x1c], base + 10);
+  writeThumbBl(arm9, base + 12, 0x4200);
+  arm9.set([0x00, 0x04, 0x20, 0x43, 0x0d, 0x90, 0x28, 0x1c, 0x00, 0x21, 0x0d, 0xaa], base + 16);
+  writeThumbBl(arm9, base + 28, 0x5800);
+
+  const hv = new DataView(rom.buffer);
+  for (const [off, s] of [[0x00, 'POKEMON PL'], [0x0c, 'CPUF'], [0x10, '01']]) {
+    for (let i = 0; i < s.length; i++) rom[off + i] = s.charCodeAt(i);
+  }
+  hv.setUint32(0x20, 0x4000, true);
+  hv.setUint32(0x24, 0x02000800, true);
+  hv.setUint32(0x28, 0x02000000, true);
+  hv.setUint32(0x2c, 0x8000, true);
+  return rom;
+}
+
 async function waitForServer(url, timeoutMs = 15000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -92,8 +132,11 @@ async function main() {
   const tmpDir = mkdtempSync(join(tmpdir(), 'shinyforge-e2e-'));
   const gbcPath = join(tmpDir, 'crystal_fixture.gbc');
   const nsoPath = join(tmpDir, 'main');
+  const ndsPath = join(tmpDir, 'platine_fixture.nds');
+  const ndsFixture = buildSyntheticNdsG4Fixture();
   writeFileSync(gbcPath, buildSyntheticGbcFixture());
   writeFileSync(nsoPath, buildSyntheticSwitchNsoFixture());
+  writeFileSync(ndsPath, ndsFixture);
 
   const server = spawn(
     process.execPath,
@@ -146,9 +189,22 @@ async function main() {
     await page.click('.sheet-drawer-summary');
     await page.click('[data-tab="diff"]');
     await page.waitForSelector('#diff-body details.diff-section');
+
+    // Verify real Chromium CSS collapsed -> expanded behavior & 64-char SHA-256 hex lines
+    const detailsEl = page.locator('#diff-body details.diff-section');
+    assert.equal(await detailsEl.evaluate((el) => el.open), false, '<details> must start collapsed');
     await page.click('#diff-body details.diff-section summary');
-    const shaText = await page.locator('#diff-body details.diff-section').textContent();
-    assert.ok(shaText && shaText.includes('SHA-256'), 'Optional SHA-256 inspector block missing');
+    assert.equal(await detailsEl.evaluate((el) => el.open), true, '<details> must open on click');
+    const srcLine = detailsEl.locator('.diff-line.diff-del');
+    const dstLine = detailsEl.locator('.diff-line.diff-add');
+    assert.equal(await srcLine.isVisible(), true, 'Source SHA-256 line must be visibly rendered');
+    assert.equal(await dstLine.isVisible(), true, 'Target SHA-256 line must be visibly rendered');
+    const srcBox = await srcLine.boundingBox();
+    const dstBox = await dstLine.boundingBox();
+    assert.ok(srcBox && srcBox.width > 50 && srcBox.height > 8, 'Source SHA-256 box must have real CSS dimensions');
+    assert.ok(dstBox && dstBox.width > 50 && dstBox.height > 8, 'Target SHA-256 box must have real CSS dimensions');
+    assert.match((await srcLine.textContent()) || '', /[0-9a-f]{64}/i);
+    assert.match((await dstLine.textContent()) || '', /[0-9a-f]{64}/i);
 
     const [ipsDownload] = await Promise.all([
       page.waitForEvent('download'),
@@ -160,8 +216,23 @@ async function main() {
     assert.equal(new TextDecoder().decode(ipsBytes.subarray(0, 5)), 'PATCH');
     assert.equal(new TextDecoder().decode(ipsBytes.subarray(ipsBytes.length - 3)), 'EOF');
 
+    // 3. NDS G4 fixture -> real NDS Web Worker + streaming .nds download (exact size preserved)
+    await page.setInputFiles('#file-input', ndsPath);
+    await page.waitForFunction(() => {
+      const btn = document.getElementById('btn-export-rom');
+      return btn && !btn.disabled && (btn.textContent || '').includes('.nds');
+    });
+    const [ndsDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.click('#btn-export-rom'),
+    ]);
+    const ndsOutPath = await ndsDownload.path();
+    assert.ok(ndsOutPath, 'NDS patched ROM download path missing');
+    const ndsOutBytes = readFileSync(ndsOutPath);
+    assert.equal(ndsOutBytes.length, ndsFixture.length, 'Streamed NDS ROM must preserve exact byte size');
+
     assert.deepEqual(errors, [], `Unexpected browser errors: ${errors.join(' | ')}`);
-    console.log('E2E smoke passed: real Web Worker (NSO0 + SHA-256), IPS32 download, GBC IPS download & SHA-256 inspector.');
+    console.log('E2E smoke passed: Switch Worker (NSO0+SHA-256/IPS32), GBC (CSS <details> SHA-256/IPS), NDS Worker (streaming .nds).');
   } finally {
     if (browser) await browser.close();
     server.kill();
