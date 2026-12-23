@@ -104,7 +104,10 @@ async function main() {
   let browser;
   try {
     await waitForServer(URL);
-    browser = await playwright.chromium.launch({ headless: true });
+    browser = await playwright.chromium.launch({
+      headless: true,
+      ...(process.env.PLAYWRIGHT_CHROMIUM_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH } : {}),
+    });
     const context = await browser.newContext({ acceptDownloads: true });
     const page = await context.newPage();
 
@@ -140,8 +143,10 @@ async function main() {
       return btn && !btn.disabled;
     });
 
+    await page.click('.sheet-drawer-summary');
     await page.click('[data-tab="diff"]');
     await page.waitForSelector('#diff-body details.diff-section');
+    await page.click('#diff-body details.diff-section summary');
     const shaText = await page.locator('#diff-body details.diff-section').textContent();
     assert.ok(shaText && shaText.includes('SHA-256'), 'Optional SHA-256 inspector block missing');
 
