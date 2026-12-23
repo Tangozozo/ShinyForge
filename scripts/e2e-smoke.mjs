@@ -173,6 +173,12 @@ async function main() {
     assert.equal(await page.locator('#btn-redo-cfg').isDisabled(), false, 'Redo must enable after undo');
     await page.click('#btn-redo-cfg');
     assert.equal(await page.locator('#denom-input').inputValue(), '512');
+    // Keyboard shortcuts Ctrl+Z / Ctrl+Y (outside input fields)
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Control+z');
+    assert.equal(await page.locator('#denom-input').inputValue(), '100');
+    await page.keyboard.press('Control+y');
+    assert.equal(await page.locator('#denom-input').inputValue(), '512');
     await page.click('#btn-reset-cfg');
     assert.equal(await page.locator('#denom-input').inputValue(), '100');
 

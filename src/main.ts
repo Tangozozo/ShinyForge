@@ -1381,6 +1381,29 @@ btnResetCfg.addEventListener('click', () => {
   updateRatePreview();
 });
 
+// Safe global Ctrl+Z / Ctrl+Y (Cmd+Z / Cmd+Shift+Z) shortcuts — skipped when typing inside form fields
+window.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const target = e.target as HTMLElement | null;
+  if (
+    target &&
+    (target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' ||
+      target.isContentEditable)
+  ) {
+    return;
+  }
+  const key = e.key.toLowerCase();
+  if (key === 'z' && !e.shiftKey && !btnUndoCfg.disabled) {
+    e.preventDefault();
+    btnUndoCfg.click();
+  } else if ((key === 'y' || (key === 'z' && e.shiftKey)) && !btnRedoCfg.disabled) {
+    e.preventDefault();
+    btnRedoCfg.click();
+  }
+});
+
 btnCopyCfg.addEventListener('click', async () => {
   const denom = Math.max(1, Math.min(8192, Math.round(Number(denomInput.value) || 100)));
   const code = encodeSettingsString(denom, readRandomizerConfig());
