@@ -44,7 +44,9 @@ import { build3dsSdBundleZip, sanitizeFilenamePart } from '../src/ui/export-help
 import {
   applyImportedSettingsToUi,
   applyRandomizerPresetToUi,
+  ConfigHistory,
   readRandomizerConfigFromUi,
+  resetConfigPanelToDefaults,
   resolveActiveQuickProfile,
   type ConfigPanelElements,
 } from '../src/ui/config-panel.ts';
@@ -621,4 +623,30 @@ test('v5.3 Architecture & Compat UI (BL-08): compat-db builds bilingual validati
   assert.equal(imported.seed, 'DUO-77');
   assert.equal(els.denomInput.value, '512');
   assert.equal(els.chkRandoStats.checked, true);
+
+  // BL-12: ConfigHistory Undo/Redo/Reset invariants
+  const hist = new ConfigHistory(3);
+  assert.equal(hist.canUndo(), false);
+  assert.equal(hist.canRedo(), false);
+  hist.record('SF4:v1:100:off:A');
+  hist.record('SF4:v1:100:off:A'); // deduplicated
+  assert.equal(hist.canUndo(), false);
+  hist.record('SF4:v1:512:qol:A');
+  hist.record('SF4:v1:50:nuzlocke:A');
+  assert.equal(hist.canUndo(), true);
+  assert.equal(hist.undo(), 'SF4:v1:512:qol:A');
+  assert.equal(hist.canRedo(), true);
+  assert.equal(hist.redo(), 'SF4:v1:50:nuzlocke:A');
+  assert.equal(hist.undo(), 'SF4:v1:512:qol:A');
+  hist.record('SF4:v1:1:chaos:A'); // new branch clears redo stack
+  assert.equal(hist.canRedo(), false);
+  hist.record('SF4:v1:256:off:A'); // maxEntries=3 evicts oldest
+  assert.equal(hist.undo(), 'SF4:v1:1:chaos:A');
+  assert.equal(hist.undo(), 'SF4:v1:512:qol:A');
+  assert.equal(hist.undo(), null);
+
+  resetConfigPanelToDefaults(els, 100);
+  assert.equal(els.denomInput.value, '100');
+  assert.equal(els.randoSeedInput.value, 'SHINY-2026');
+  assert.equal(els.chkRandoStats.checked, false);
 });

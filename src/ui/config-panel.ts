@@ -100,3 +100,49 @@ export function resolveActiveQuickProfile(
   }
   return null;
 }
+
+export function resetConfigPanelToDefaults(els: ConfigPanelElements, defaultDenom = 100): void {
+  els.denomInput.value = String(defaultDenom);
+  applyRandomizerConfigToUi(els, RANDOMIZER_PRESETS.off, 'SHINY-2026');
+}
+
+// Deterministic bounded Undo/Redo stack storing canonical SF4:v1 config snapshots.
+export class ConfigHistory {
+  private readonly stack: string[] = [];
+  private cursor = -1;
+  private readonly maxEntries: number;
+
+  constructor(maxEntries = 30) {
+    this.maxEntries = Math.max(2, maxEntries);
+  }
+
+  record(snapshot: string): void {
+    if (this.cursor >= 0 && this.stack[this.cursor] === snapshot) return;
+    this.stack.splice(this.cursor + 1);
+    this.stack.push(snapshot);
+    if (this.stack.length > this.maxEntries) {
+      this.stack.shift();
+    }
+    this.cursor = this.stack.length - 1;
+  }
+
+  canUndo(): boolean {
+    return this.cursor > 0;
+  }
+
+  canRedo(): boolean {
+    return this.cursor >= 0 && this.cursor < this.stack.length - 1;
+  }
+
+  undo(): string | null {
+    if (!this.canUndo()) return null;
+    this.cursor--;
+    return this.stack[this.cursor];
+  }
+
+  redo(): string | null {
+    if (!this.canRedo()) return null;
+    this.cursor++;
+    return this.stack[this.cursor];
+  }
+}

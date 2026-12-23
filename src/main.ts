@@ -36,7 +36,9 @@ import type { AppState, PlatformKind } from './platforms/types.ts';
 import {
   applyImportedSettingsToUi,
   applyRandomizerPresetToUi as applyPresetToPanel,
+  ConfigHistory,
   readRandomizerConfigFromUi,
+  resetConfigPanelToDefaults,
   resolveActiveQuickProfile,
   type ConfigPanelElements,
 } from './ui/config-panel.ts';
@@ -122,6 +124,9 @@ const unlockLocksWrap = $<HTMLLabelElement>('unlock-locks-wrap');
 const chkUnlockLocks = $<HTMLInputElement>('chk-unlock-locks');
 const shinyBlock = $<HTMLElement>('shiny-block');
 const profileDesc = $<HTMLParagraphElement>('profile-desc');
+const btnUndoCfg = $<HTMLButtonElement>('btn-undo-cfg');
+const btnRedoCfg = $<HTMLButtonElement>('btn-redo-cfg');
+const btnResetCfg = $<HTMLButtonElement>('btn-reset-cfg');
 const btnCopyCfg = $<HTMLButtonElement>('btn-copy-cfg');
 const btnImportCfg = $<HTMLButtonElement>('btn-import-cfg');
 const randoBlock = $<HTMLElement>('rando-block');
@@ -377,6 +382,14 @@ function applyRandomizerPresetToUi(presetId: Exclude<RandomizerPresetId, 'custom
   applyPresetToPanel(configPanelEls, presetId);
 }
 
+const configHistory = new ConfigHistory(30);
+let suppressHistoryRecord = false;
+
+function syncHistoryButtons() {
+  btnUndoCfg.disabled = !configHistory.canUndo();
+  btnRedoCfg.disabled = !configHistory.canRedo();
+}
+
 let activeQuickProfile: QuickProfileId | null = null;
 
 function getDefaultProfileDescription(): string {
@@ -496,6 +509,10 @@ function updateRatePreview() {
             : tr('rando.scopeGba');
   }
   const randoCfg = readRandomizerConfig();
+  if (!suppressHistoryRecord) {
+    configHistory.record(encodeSettingsString(clamped, randoCfg));
+  }
+  syncHistoryButtons();
   syncRandoPresetButtons(randoCfg);
   syncQuickProfileButtons(clamped, maxDenom, randoCfg);
   randoSummary.classList.add('hidden');
@@ -1333,6 +1350,35 @@ document.querySelectorAll<HTMLButtonElement>('.profile-btn').forEach((btn) => {
     applyRandomizerPresetToUi(profile.randoPreset);
     updateRatePreview();
   });
+});
+
+btnUndoCfg.addEventListener('click', () => {
+  const prev = configHistory.undo();
+  if (!prev) return;
+  suppressHistoryRecord = true;
+  try {
+    applyImportedSettingsToUi(configPanelEls, prev);
+    updateRatePreview();
+  } finally {
+    suppressHistoryRecord = false;
+  }
+});
+
+btnRedoCfg.addEventListener('click', () => {
+  const next = configHistory.redo();
+  if (!next) return;
+  suppressHistoryRecord = true;
+  try {
+    applyImportedSettingsToUi(configPanelEls, next);
+    updateRatePreview();
+  } finally {
+    suppressHistoryRecord = false;
+  }
+});
+
+btnResetCfg.addEventListener('click', () => {
+  resetConfigPanelToDefaults(configPanelEls, 100);
+  updateRatePreview();
 });
 
 btnCopyCfg.addEventListener('click', async () => {

@@ -162,6 +162,20 @@ async function main() {
 
     await page.goto(URL, { waitUntil: 'networkidle' });
 
+    // 0. Config Undo / Redo / Reset (BL-12)
+    assert.equal(await page.locator('#btn-undo-cfg').isDisabled(), true, 'Undo must start disabled');
+    assert.equal(await page.locator('#btn-redo-cfg').isDisabled(), true, 'Redo must start disabled');
+    await page.click('[data-profile="shasse"]'); // sets denom=512
+    assert.equal(await page.locator('#denom-input').inputValue(), '512');
+    assert.equal(await page.locator('#btn-undo-cfg').isDisabled(), false, 'Undo must enable after change');
+    await page.click('#btn-undo-cfg');
+    assert.equal(await page.locator('#denom-input').inputValue(), '100');
+    assert.equal(await page.locator('#btn-redo-cfg').isDisabled(), false, 'Redo must enable after undo');
+    await page.click('#btn-redo-cfg');
+    assert.equal(await page.locator('#denom-input').inputValue(), '512');
+    await page.click('#btn-reset-cfg');
+    assert.equal(await page.locator('#denom-input').inputValue(), '100');
+
     // 1. Switch NSO0 -> real Web Worker (`patch.worker.ts`) + internal SHA-256 + IPS32 download
     await page.setInputFiles('#file-input', nsoPath);
     await page.waitForFunction(() => {
