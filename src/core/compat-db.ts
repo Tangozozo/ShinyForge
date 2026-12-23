@@ -10,6 +10,8 @@ export interface CompatEntry {
 }
 
 const COMPAT_BY_CODE: Record<string, CompatEntry> = {
+  // G2 GBC
+  PM_CRYSTAL: { id: 'PM_CRYSTAL', label: 'Pokémon Cristal (FR)', tier: 'validated-emulator', note: 'Validé émulateur + VM SM83 (MC 40k)' },
   // G3 GBA
   BPEF: { id: 'BPEF', label: 'Pokémon Émeraude (FR)', tier: 'validated-emulator', note: 'Validé mGBA + PKHeX (stub v6 Method 1)' },
   BPRF: { id: 'BPRF', label: 'Pokémon Rouge Feu (FR)', tier: 'validated-emulator', note: 'Validé mGBA + PKHeX (stub v6 Method 1)' },
@@ -32,7 +34,19 @@ export function lookupCompatEntry(codeOrTitleId: string | null | undefined): Com
   return COMPAT_BY_CODE[codeOrTitleId] ?? COMPAT_BY_CODE[codeOrTitleId.toUpperCase()] ?? COMPAT_BY_CODE[codeOrTitleId.toLowerCase()] ?? null;
 }
 
-export function formatCompatTier(tier: CompatTier): string {
+export function formatCompatTier(tier: CompatTier, locale: 'fr' | 'en' = 'fr'): string {
+  if (locale === 'en') {
+    switch (tier) {
+      case 'validated-emulator':
+        return 'Emulator validated ✓';
+      case 'verified-readonly':
+        return 'Binary verified ✓';
+      case 'tested-vm':
+        return 'VM tested ✓';
+      case 'experimental':
+        return 'Experimental';
+    }
+  }
   switch (tier) {
     case 'validated-emulator':
       return 'Validé émulateur ✓';
@@ -43,4 +57,22 @@ export function formatCompatTier(tier: CompatTier): string {
     case 'experimental':
       return 'Expérimental';
   }
+}
+
+export function buildCompatMetaRow(
+  codeOrTitleId: string | null | undefined,
+  fallbackTier: CompatTier,
+  locale: 'fr' | 'en' = 'fr'
+): { label: string; value: string } {
+  const entry = lookupCompatEntry(codeOrTitleId);
+  if (entry) {
+    return {
+      label: 'Validation',
+      value: `${formatCompatTier(entry.tier, locale)} · ${entry.note}`,
+    };
+  }
+  return {
+    label: 'Validation',
+    value: formatCompatTier(fallbackTier, locale),
+  };
 }

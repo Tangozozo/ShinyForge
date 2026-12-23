@@ -39,7 +39,15 @@ import {
   type RandomizerConfig,
 } from '../src/core/randomizer/types.ts';
 import { buildStoredZip } from '../src/core/zip.ts';
+import { buildCompatMetaRow, formatCompatTier } from '../src/core/compat-db.ts';
 import { build3dsSdBundleZip, sanitizeFilenamePart } from '../src/ui/export-helpers.ts';
+import {
+  applyImportedSettingsToUi,
+  applyRandomizerPresetToUi,
+  readRandomizerConfigFromUi,
+  resolveActiveQuickProfile,
+  type ConfigPanelElements,
+} from '../src/ui/config-panel.ts';
 import { renderHexDiff } from '../src/ui/inspector.ts';
 
 function buildMinimalNarc(entriesData: Uint8Array[]): Uint8Array {
@@ -575,4 +583,42 @@ test('v5.2 UI Inspector (BL-09): renderHexDiff renders optional collapsible <det
   } finally {
     (globalThis as unknown as { document: unknown }).document = prevDoc;
   }
+});
+
+test('v5.3 Architecture & Compat UI (BL-08): compat-db builds bilingual validation rows & config-panel round-trips presets and #cfg=', () => {
+  const bpefFr = buildCompatMetaRow('BPEF', 'experimental', 'fr');
+  assert.match(bpefFr.value, /Validé émulateur ✓/);
+  const bpefEn = buildCompatMetaRow('BPEF', 'experimental', 'en');
+  assert.match(bpefEn.value, /Emulator validated ✓/);
+  const crystal = buildCompatMetaRow('PM_CRYSTAL', 'tested-vm', 'fr');
+  assert.match(crystal.value, /Validé émulateur ✓/);
+  const unknownNx = buildCompatMetaRow('DEADBEEF', 'experimental', 'en');
+  assert.equal(unknownNx.value, formatCompatTier('experimental', 'en'));
+
+  const els: ConfigPanelElements = {
+    denomInput: { value: '100' },
+    randoSeedInput: { value: 'SEED-1' },
+    chkRandoTradeEvo: { checked: false },
+    numRandoCatch: { value: '0' },
+    selRandoStarters: { value: 'off' },
+    selRandoWilds: { value: 'off' },
+    chkRandoNoLeg: { checked: false },
+    selRandoTrainers: { value: 'off' },
+    numRandoBoost: { value: '0' },
+    chkRandoAbilities: { checked: false },
+    chkRandoStats: { checked: false },
+    chkRandoTypes: { checked: false },
+    chkRandoEvos: { checked: false },
+  };
+  applyRandomizerPresetToUi(els, 'nuzlocke');
+  const cfg = readRandomizerConfigFromUi(els);
+  assert.equal(cfg.removeTradeEvos, true);
+  assert.equal(cfg.starters, 'three-stage');
+  assert.equal(resolveActiveQuickProfile(100, 8192, cfg), 'nuzlocke');
+
+  const imported = applyImportedSettingsToUi(els, '#cfg=SF4%3Av1%3A512%3Aironmon%3ADUO-77');
+  assert.equal(imported.denom, 512);
+  assert.equal(imported.seed, 'DUO-77');
+  assert.equal(els.denomInput.value, '512');
+  assert.equal(els.chkRandoStats.checked, true);
 });

@@ -179,12 +179,15 @@ async function main() {
     assert.equal(new TextDecoder().decode(nxBytes.subarray(0, 5)), 'IPS32');
     assert.equal(new TextDecoder().decode(nxBytes.subarray(nxBytes.length - 4)), 'EEOF');
 
-    // 2. GBC fixture -> Hex Diff SHA-256 inspector + real IPS download
+    // 2. GBC fixture -> Compat badge + Hex Diff SHA-256 inspector + real IPS download
     await page.setInputFiles('#file-input', gbcPath);
     await page.waitForFunction(() => {
+      const meta = document.getElementById('rom-meta')?.textContent || '';
       const btn = document.getElementById('btn-export-ips');
-      return btn && !btn.disabled;
+      return meta.includes('Game Boy Color') && btn && !btn.disabled;
     });
+    const gbcMetaText = (await page.locator('#rom-meta').textContent()) || '';
+    assert.match(gbcMetaText, /Validé émulateur|Emulator validated/, 'GBC Cristal compat validation badge missing');
 
     await page.click('.sheet-drawer-summary');
     await page.click('[data-tab="diff"]');

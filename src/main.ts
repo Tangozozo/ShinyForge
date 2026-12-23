@@ -2,6 +2,7 @@ import './style.css';
 import { computeGbcShinyThreshold } from './core/asm/sm83.ts';
 import type { AssembledStub } from './core/asm/thumb.ts';
 import { encodeBpsPatch } from './core/bps.ts';
+import { buildCompatMetaRow } from './core/compat-db.ts';
 import {
   analyze3dsCode,
   autoDecompress3dsCode,
@@ -32,6 +33,13 @@ import { buildStreamingNdsBlob } from './core/nds/streaming.ts';
 import { safeStorage } from './core/storage.ts';
 import { detectInitialLocale, t, type I18nKey, type Locale } from './i18n/catalog.ts';
 import type { AppState, PlatformKind } from './platforms/types.ts';
+import {
+  applyImportedSettingsToUi,
+  applyRandomizerPresetToUi as applyPresetToPanel,
+  readRandomizerConfigFromUi,
+  resolveActiveQuickProfile,
+  type ConfigPanelElements,
+} from './ui/config-panel.ts';
 import { build3dsSdBundleZip, sanitizeFilenamePart } from './ui/export-helpers.ts';
 import { renderAsmTable, renderHexDiff, renderMetaList, renderWarningList } from './ui/inspector.ts';
 import { loadNdsOverlayTableFromSlices } from './core/nds/overlays.ts';
@@ -63,18 +71,13 @@ import {
 } from './core/randomizer/nds.ts';
 import { generateRandomSeedString } from './core/randomizer/rng.ts';
 import {
-  decodeSettingsString,
   encodeSettingsString,
   isRandomizerActive,
   matchRandomizerPreset,
   QUICK_PROFILES,
-  RANDOMIZER_PRESETS,
   type QuickProfileId,
   type RandomizerConfig,
   type RandomizerPresetId,
-  type StarterMode,
-  type TrainerMode,
-  type WildMode,
 } from './core/randomizer/types.ts';
 import {
   createWorkerClient,
@@ -350,37 +353,28 @@ function renderDiagnostic(report: DiagnosticReport | null) {
   romDiagnostic.classList.remove('hidden');
 }
 
+const configPanelEls: ConfigPanelElements = {
+  denomInput,
+  randoSeedInput,
+  chkRandoTradeEvo,
+  numRandoCatch,
+  selRandoStarters,
+  selRandoWilds,
+  chkRandoNoLeg,
+  selRandoTrainers,
+  numRandoBoost,
+  chkRandoAbilities,
+  chkRandoStats,
+  chkRandoTypes,
+  chkRandoEvos,
+};
+
 function readRandomizerConfig(): RandomizerConfig {
-  return {
-    seed: randoSeedInput.value.trim() || 'SHINY-2026',
-    removeTradeEvos: chkRandoTradeEvo.checked,
-    minCatchRate: Math.max(0, Math.min(255, Math.round(Number(numRandoCatch.value) || 0))),
-    starters: (selRandoStarters.value as StarterMode) || 'off',
-    wilds: (selRandoWilds.value as WildMode) || 'off',
-    noLegendariesInWilds: chkRandoNoLeg.checked,
-    trainers: (selRandoTrainers.value as TrainerMode) || 'off',
-    trainerLevelBoostPct: Math.max(0, Math.min(50, Math.round(Number(numRandoBoost.value) || 0))),
-    randomizeAbilities: chkRandoAbilities.checked,
-    banBrokenAbilities: true,
-    shuffleBaseStats: chkRandoStats.checked,
-    randomizeTypes: chkRandoTypes.checked,
-    randomizeEvolutions: chkRandoEvos.checked,
-  };
+  return readRandomizerConfigFromUi(configPanelEls);
 }
 
 function applyRandomizerPresetToUi(presetId: Exclude<RandomizerPresetId, 'custom'>) {
-  const p = RANDOMIZER_PRESETS[presetId];
-  chkRandoTradeEvo.checked = p.removeTradeEvos;
-  numRandoCatch.value = String(p.minCatchRate);
-  selRandoStarters.value = p.starters;
-  selRandoWilds.value = p.wilds;
-  chkRandoNoLeg.checked = p.noLegendariesInWilds;
-  selRandoTrainers.value = p.trainers;
-  numRandoBoost.value = String(p.trainerLevelBoostPct);
-  chkRandoAbilities.checked = p.randomizeAbilities;
-  chkRandoStats.checked = p.shuffleBaseStats;
-  chkRandoTypes.checked = p.randomizeTypes;
-  chkRandoEvos.checked = p.randomizeEvolutions;
+  applyPresetToPanel(configPanelEls, presetId);
 }
 
 let activeQuickProfile: QuickProfileId | null = null;
@@ -395,15 +389,7 @@ function getDefaultProfileDescription(): string {
 }
 
 function syncQuickProfileButtons(clampedDenom: number, maxDenom: number, randoCfg: RandomizerConfig) {
-  const activeRando = matchRandomizerPreset(randoCfg);
-  activeQuickProfile = null;
-  for (const p of QUICK_PROFILES) {
-    const expectedDenom = p.denom === 'vanilla' ? maxDenom : p.denom;
-    if (clampedDenom === expectedDenom && activeRando === p.randoPreset) {
-      activeQuickProfile = p.id;
-      break;
-    }
-  }
+  activeQuickProfile = resolveActiveQuickProfile(clampedDenom, maxDenom, randoCfg);
   document.querySelectorAll<HTMLButtonElement>('.profile-btn').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.profile === activeQuickProfile);
   });
@@ -978,6 +964,7 @@ async function handleFile(file: File) {
         { label: tr('meta.binary'), value: `NSO0 .text (${fmtSize(textSize)} · ${header.textCompressed ? 'LZ4' : tr('meta.raw')})` },
         { label: 'Build ID', value: header.buildId, isCode: true },
         { label: 'Patch IPS32', value: `${header.buildId}.ips`, isCode: true },
+        buildCompatMetaRow(header.buildId, 'experimental', currentLocale),
       ]);
       addrRandom.textContent = isRareColorOffset !== null ? `IsRare ${fmtHexAddr(isRareColorOffset)}` : '—';
       addrHook.textContent =
@@ -1055,6 +1042,7 @@ async function handleFile(file: File) {
         { label: tr('meta.game'), value: info.gameName ?? info.productCode ?? 'code.bin' },
         { label: 'Title ID', value: tid, isCode: true },
         { label: tr('meta.modFolder'), value: `load/mods/${tid}/code.ips`, isCode: true },
+        buildCompatMetaRow(info.titleId, 'experimental', currentLocale),
       ]);
       addrRandom.textContent = isRareColorOffset !== null ? `IsRare ${fmtHexAddr(isRareColorOffset)}` : '—';
       addrHook.textContent =
@@ -1116,6 +1104,7 @@ async function handleFile(file: File) {
           value: `${overlayCount} ${currentLocale === 'en' ? 'indexed' : 'indexé(s)'}`,
         });
       }
+      metaRows.push(buildCompatMetaRow(header.gameCode, 'tested-vm', currentLocale));
       renderMetaRows(metaRows);
       addrRandom.textContent = officialHook
         ? fmtHexAddr(officialHook.rngAddr, 8)
@@ -1175,6 +1164,7 @@ async function handleFile(file: File) {
           { label: tr('meta.game'), value: header.gameName ?? header.title },
           { label: tr('meta.dvSites'), value: `${sites.length} hook(s)` },
           { label: tr('meta.size'), value: fmtSize(header.sizeBytes) },
+          buildCompatMetaRow(header.title, 'tested-vm', currentLocale),
         ]);
         addrRandom.textContent =
           randomCpuAddr !== null ? `$${randomCpuAddr.toString(16).toUpperCase().padStart(4, '0')}` : tr('meta.notFound');
@@ -1195,6 +1185,7 @@ async function handleFile(file: File) {
           { label: tr('meta.size'), value: fmtSize(header.sizeBytes) },
         ];
         if (pluginMatch) metaRows.push({ label: 'Plugin', value: pluginMatch.pluginName });
+        metaRows.push(buildCompatMetaRow(header.gameCode, pluginMatch ? 'experimental' : 'tested-vm', currentLocale));
         renderMetaRows(metaRows);
         addrRandom.textContent = fmtHexAddr(randomOffset);
         addrHook.textContent = fmtHexAddr(hookOffset);
@@ -1360,25 +1351,9 @@ btnCopyCfg.addEventListener('click', async () => {
 });
 
 function applyImportedSettings(raw: string): { denom: number; seed: string } {
-  const trimmed = raw.trim();
-  const hashIdx = trimmed.indexOf('#cfg=');
-  const code = hashIdx >= 0 ? decodeURIComponent(trimmed.slice(hashIdx + 5)) : trimmed;
-  const { denom, config } = decodeSettingsString(code);
-  denomInput.value = String(denom);
-  randoSeedInput.value = config.seed;
-  chkRandoTradeEvo.checked = config.removeTradeEvos;
-  numRandoCatch.value = String(config.minCatchRate);
-  selRandoStarters.value = config.starters;
-  selRandoWilds.value = config.wilds;
-  chkRandoNoLeg.checked = config.noLegendariesInWilds;
-  selRandoTrainers.value = config.trainers;
-  numRandoBoost.value = String(config.trainerLevelBoostPct);
-  chkRandoAbilities.checked = config.randomizeAbilities;
-  chkRandoStats.checked = config.shuffleBaseStats;
-  chkRandoTypes.checked = config.randomizeTypes;
-  chkRandoEvos.checked = config.randomizeEvolutions;
+  const res = applyImportedSettingsToUi(configPanelEls, raw);
   updateRatePreview();
-  return { denom, seed: config.seed };
+  return res;
 }
 
 btnImportCfg.addEventListener('click', () => {
