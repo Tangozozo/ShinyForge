@@ -248,6 +248,24 @@
               <p id="install-guide-body"></p>
             </details>
           </section>
+
+          <details id="rejuv-block" class="block install-guide">
+            <summary data-i18n="rejuv.summary">Pokémon Rejuvenation (v14+ · Fangame PC)</summary>
+            <div class="rate-input-wrap">
+              <label for="rejuv-denom" class="field-label" data-i18n="rejuv.denomLabel">Taux souhaité</label>
+              <div class="input-group">
+                <span class="input-prefix">1 /</span>
+                <input id="rejuv-denom" type="number" min="1" max="65536" step="1" value="64" />
+              </div>
+            </div>
+            <p id="rejuv-preview" class="rate-note" aria-live="polite">SHINYPOKEMONCHANCE = 1024 / 65536 (1 / 64)</p>
+            <button type="button" id="btn-rejuv-download" class="btn-secondary" data-i18n="rejuv.downloadBtn">
+              Télécharger shinyforge_shiny_rate.rb
+            </button>
+            <p class="preset-desc" data-i18n="rejuv.installNote">
+              Copier dans patch/Mods/shinyforge_shiny_rate.rb (supprimer le fichier pour annuler).
+            </p>
+          </details>
         </div>
 
         <details class="sheet-drawer">

@@ -29,6 +29,7 @@ import { patchGbaRom, type GbaAnalysis } from './core/gba/patcher.ts';
 import { patchGbcRom, type GbcAnalysis } from './core/gbc/patcher.ts';
 import { encodeIpsPatch, type PatchHunk } from './core/ips.ts';
 import { computeHuntStats, computeRerollPlan } from './core/math.ts';
+import { buildRejuvShinyMod, REJUV_SHINY_SPACE } from './core/rejuvenation.ts';
 import { buildStreamingNdsBlob } from './core/nds/streaming.ts';
 import { safeStorage } from './core/storage.ts';
 import { detectInitialLocale, t, type I18nKey, type Locale } from './i18n/catalog.ts';
@@ -1552,6 +1553,29 @@ btnExportIps.addEventListener('click', () => {
     );
   }
 });
+
+const rejuvDenomInput = $<HTMLInputElement>('rejuv-denom');
+const rejuvPreview = $<HTMLParagraphElement>('rejuv-preview');
+const btnRejuvDownload = $<HTMLButtonElement>('btn-rejuv-download');
+
+function updateRejuvPreview(): void {
+  const raw = Number(rejuvDenomInput.value);
+  const spec = buildRejuvShinyMod(raw);
+  const denomText = Number.isInteger(spec.actualDenom)
+    ? `1 / ${spec.actualDenom}`
+    : `~1 / ${spec.actualDenom.toFixed(2)}`;
+  rejuvPreview.textContent = `SHINYPOKEMONCHANCE = ${spec.threshold} / ${REJUV_SHINY_SPACE} (${denomText})`;
+}
+
+rejuvDenomInput.addEventListener('input', updateRejuvPreview);
+btnRejuvDownload.addEventListener('click', () => {
+  const spec = buildRejuvShinyMod(Number(rejuvDenomInput.value));
+  triggerDownloadBlob(
+    new Blob([spec.content], { type: 'text/plain;charset=utf-8' }),
+    spec.filename
+  );
+});
+updateRejuvPreview();
 
 const savedDenom = Number(safeStorage.get('shinyforge-denom'));
 if (Number.isFinite(savedDenom) && savedDenom >= 1 && savedDenom <= 8192) {

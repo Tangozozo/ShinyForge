@@ -162,6 +162,10 @@ export const I18N = {
     'theme.toDark': 'Fond noir',
     'theme.toLight': 'Fond clair',
     'lang.switch': 'EN',
+    'rejuv.summary': 'Pokémon Rejuvenation (v14+ · Fangame PC)',
+    'rejuv.denomLabel': 'Taux souhaité',
+    'rejuv.downloadBtn': 'Télécharger shinyforge_shiny_rate.rb',
+    'rejuv.installNote': 'Copier dans patch/Mods/shinyforge_shiny_rate.rb (supprimer le fichier pour annuler).',
   },
   en: {
     'page.title': 'ShinyForge — Pokémon Shiny Patcher & Randomizer (Gen 1 → Gen 9 · 100% Local)',
@@ -321,6 +325,10 @@ export const I18N = {
     'theme.toDark': 'Dark mode',
     'theme.toLight': 'Light mode',
     'lang.switch': 'FR',
+    'rejuv.summary': 'Pokémon Rejuvenation (v14+ · PC Fangame)',
+    'rejuv.denomLabel': 'Target odds',
+    'rejuv.downloadBtn': 'Download shinyforge_shiny_rate.rb',
+    'rejuv.installNote': 'Copy to patch/Mods/shinyforge_shiny_rate.rb (delete the file to revert).',
   },
 } as const;
 
