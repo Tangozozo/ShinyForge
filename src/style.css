@@ -155,6 +155,65 @@ input:focus-visible,
   border-color: var(--ink);
 }
 
+/* Top-level mode switcher */
+.mode-bar {
+  background: var(--paper-elevated);
+  border-bottom: 1px solid var(--rule);
+}
+
+.mode-tabs {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.mode-tab {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 11px 2px 9px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.mode-tab:hover {
+  color: var(--ink);
+}
+
+.mode-tab.is-active {
+  color: var(--ink);
+  font-weight: 650;
+  border-bottom-color: var(--vermilion);
+}
+
+.mode-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.rejuv-actions {
+  margin-top: 14px;
+}
+
+.rejuv-note {
+  margin: 12px 0 0;
+  padding: 8px 11px;
+  border-radius: 5px;
+  background: var(--paper-inset);
+  border-left: 2.5px solid var(--rule-strong);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
 /* Player-first centered workspace */
 .shell {
   flex: 1;
@@ -978,6 +1037,11 @@ button:disabled {
 
   .gen-nav {
     display: none;
+  }
+
+  .mode-tabs {
+    padding: 0 14px;
+    gap: 18px;
   }
 
   .shell {

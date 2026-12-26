@@ -42,7 +42,37 @@
         </div>
       </header>
 
+      <div class="mode-bar">
+        <div id="mode-tablist" class="mode-tabs" role="tablist" aria-label="Catégories de jeux">
+          <button
+            type="button"
+            id="mode-tab-roms"
+            class="mode-tab is-active"
+            role="tab"
+            aria-selected="true"
+            aria-controls="panel-roms"
+            data-mode="roms"
+            data-i18n="mode.roms"
+          >
+            ROMs &amp; Jeux officiels
+          </button>
+          <button
+            type="button"
+            id="mode-tab-fangame"
+            class="mode-tab"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-fangame"
+            data-mode="fangame"
+            data-i18n="mode.fangame"
+          >
+            Fangame PC
+          </button>
+        </div>
+      </div>
+
       <main class="shell">
+        <div id="panel-roms" class="mode-panel" role="tabpanel" aria-labelledby="mode-tab-roms">
         <div class="rail">
           <section class="block block-rom">
             <div class="block-head">
@@ -248,24 +278,6 @@
               <p id="install-guide-body"></p>
             </details>
           </section>
-
-          <details id="rejuv-block" class="block install-guide">
-            <summary data-i18n="rejuv.summary">Pokémon Rejuvenation (v14+ · Fangame PC)</summary>
-            <div class="rate-input-wrap">
-              <label for="rejuv-denom" class="field-label" data-i18n="rejuv.denomLabel">Taux souhaité</label>
-              <div class="input-group">
-                <span class="input-prefix">1 /</span>
-                <input id="rejuv-denom" type="number" min="1" max="65536" step="1" value="64" />
-              </div>
-            </div>
-            <p id="rejuv-preview" class="rate-note" aria-live="polite">SHINYPOKEMONCHANCE = 1024 / 65536 (1 / 64)</p>
-            <button type="button" id="btn-rejuv-download" class="btn-secondary" data-i18n="rejuv.downloadBtn">
-              Télécharger shinyforge_shiny_rate.rb
-            </button>
-            <p class="preset-desc" data-i18n="rejuv.installNote">
-              Copier dans patch/Mods/shinyforge_shiny_rate.rb (supprimer le fichier pour annuler).
-            </p>
-          </details>
         </div>
 
         <details class="sheet-drawer">
@@ -622,6 +634,32 @@
           </div>
         </section>
         </details>
+        </div>
+
+        <div id="panel-fangame" class="mode-panel hidden" role="tabpanel" aria-labelledby="mode-tab-fangame">
+          <section id="rejuv-block" class="block">
+            <div class="block-head">
+              <h2 data-i18n="rejuv.title">Pokémon Rejuvenation (v14+)</h2>
+              <span class="hint-inline" data-i18n="rejuv.engine">RPG Maker XP / mkxp-z · Mod .rb</span>
+            </div>
+            <div class="rate-input-wrap">
+              <label for="rejuv-denom" class="field-label" data-i18n="rejuv.denomLabel">Taux souhaité</label>
+              <div class="input-group">
+                <span class="input-prefix">1 /</span>
+                <input id="rejuv-denom" type="number" min="1" max="65536" step="1" value="64" />
+              </div>
+            </div>
+            <p id="rejuv-preview" class="rate-note" aria-live="polite">SHINYPOKEMONCHANCE = 1024 / 65536 (1 / 64)</p>
+            <div class="rejuv-actions">
+              <button type="button" id="btn-rejuv-download" class="btn-primary" data-i18n="rejuv.downloadBtn">
+                Télécharger shinyforge_shiny_rate.rb
+              </button>
+            </div>
+            <p class="rejuv-note" data-i18n="rejuv.installNote">
+              Copier dans patch/Mods/shinyforge_shiny_rate.rb (supprimer le fichier pour annuler).
+            </p>
+          </section>
+        </div>
       </main>
     </div>
 

@@ -95,6 +95,11 @@ const dropzone = $<HTMLDivElement>('dropzone');
 const fileInput = $<HTMLInputElement>('file-input');
 const btnLang = $<HTMLButtonElement>('btn-lang');
 const btnTheme = $<HTMLButtonElement>('btn-theme');
+const genNav = document.querySelector<HTMLElement>('.gen-nav');
+const modeTablist = $<HTMLDivElement>('mode-tablist');
+const panelRoms = $<HTMLDivElement>('panel-roms');
+const panelFangame = $<HTMLDivElement>('panel-fangame');
+const modeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.mode-tab'));
 const romMeta = $<HTMLDListElement>('rom-meta');
 const workerProgressWrap = $<HTMLDivElement>('worker-progress-wrap');
 const workerProgress = $<HTMLProgressElement>('worker-progress');
@@ -199,6 +204,8 @@ let nxAnalysis: NxAnalysis | null = null;
 let currentDiagnostic: DiagnosticReport | null = null;
 let currentPatch: ActivePatch | null = null;
 let activeTab: 'asm' | 'diff' | 'guide' | 'guide-nx' = 'guide';
+type AppMode = 'roms' | 'fangame';
+let activeMode: AppMode = 'roms';
 
 // Resilient Web Worker client with adaptive timeout, progress watchdog, AbortSignal & safe error classification
 const workerClient = createWorkerClient(
@@ -1177,11 +1184,44 @@ async function handleFile(file: File) {
   updateRatePreview();
 }
 
+function setAppMode(mode: AppMode): void {
+  activeMode = mode;
+  modeButtons.forEach((btn) => {
+    const isAct = btn.dataset.mode === mode;
+    btn.classList.toggle('is-active', isAct);
+    btn.setAttribute('aria-selected', String(isAct));
+  });
+  panelRoms.classList.toggle('hidden', mode !== 'roms');
+  panelFangame.classList.toggle('hidden', mode !== 'fangame');
+  genNav?.classList.toggle('hidden', mode !== 'roms');
+}
+
+modeButtons.forEach((btn, idx) => {
+  btn.addEventListener('click', () => {
+    const mode: AppMode = btn.dataset.mode === 'fangame' ? 'fangame' : 'roms';
+    setAppMode(mode);
+  });
+  btn.addEventListener('keydown', (e) => {
+    let targetIdx = -1;
+    if (e.key === 'ArrowRight') targetIdx = (idx + 1) % modeButtons.length;
+    else if (e.key === 'ArrowLeft') targetIdx = (idx - 1 + modeButtons.length) % modeButtons.length;
+    else if (e.key === 'Home') targetIdx = 0;
+    else if (e.key === 'End') targetIdx = modeButtons.length - 1;
+    if (targetIdx >= 0) {
+      e.preventDefault();
+      modeButtons[targetIdx].focus();
+      const mode: AppMode = modeButtons[targetIdx].dataset.mode === 'fangame' ? 'fangame' : 'roms';
+      setAppMode(mode);
+    }
+  });
+});
+
 function applyLocale(locale: Locale, persist = false) {
   currentLocale = locale;
   document.documentElement.lang = locale;
   document.title = t(locale, 'page.title');
   dropzone.setAttribute('aria-label', t(locale, 'rom.dropAria'));
+  modeTablist.setAttribute('aria-label', t(locale, 'mode.ariaLabel'));
   btnLang.textContent = t(locale, 'lang.switch');
   document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
     const key = el.dataset.i18n as I18nKey | undefined;
@@ -1332,6 +1372,7 @@ btnResetCfg.addEventListener('click', () => {
 
 // Safe global Ctrl+Z / Ctrl+Y (Cmd+Z / Cmd+Shift+Z) shortcuts — skipped when typing inside form fields
 window.addEventListener('keydown', (e) => {
+  if (activeMode !== 'roms') return;
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
   const target = e.target as HTMLElement | null;
   if (

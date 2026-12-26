@@ -53,6 +53,13 @@ test('Smoke UI Contract: every DOM ID queried in src/main.ts exists in index.htm
 test('Smoke WCAG 2.2 & Tabs: tablist, panels, live regions, and safe default checkbox states', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 
+  // Every data-mode button has a matching panel (#panel-<name>)
+  const modeNames = Array.from(html.matchAll(/data-mode="([^"]+)"/g), (m) => m[1]);
+  assert.deepEqual(modeNames, ['roms', 'fangame']);
+  for (const m of modeNames) {
+    assert.match(html, new RegExp(`id="panel-${m}"`), `Panneau #panel-${m} manquant`);
+  }
+
   // Every data-tab button has a matching panel (#tab-<name>)
   const tabNames = Array.from(html.matchAll(/data-tab="([^"]+)"/g), (m) => m[1]);
   assert.deepEqual(tabNames, ['guide', 'guide-nx', 'asm', 'diff']);
