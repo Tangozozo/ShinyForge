@@ -29,7 +29,12 @@ import { patchGbaRom, type GbaAnalysis } from './core/gba/patcher.ts';
 import { patchGbcRom, type GbcAnalysis } from './core/gbc/patcher.ts';
 import { encodeIpsPatch, type PatchHunk } from './core/ips.ts';
 import { computeHuntStats, computeRerollPlan } from './core/math.ts';
-import { buildRejuvShinyMod, REJUV_SHINY_SPACE } from './core/rejuvenation.ts';
+import {
+  buildFangameShinyMod,
+  FANGAME_CATALOG,
+  FANGAME_SHINY_SPACE,
+  type FangameId,
+} from './core/fangame.ts';
 import { buildStreamingNdsBlob } from './core/nds/streaming.ts';
 import { safeStorage } from './core/storage.ts';
 import { detectInitialLocale, t, type I18nKey, type Locale } from './i18n/catalog.ts';
@@ -100,6 +105,14 @@ const modeTablist = $<HTMLDivElement>('mode-tablist');
 const panelRoms = $<HTMLDivElement>('panel-roms');
 const panelFangame = $<HTMLDivElement>('panel-fangame');
 const modeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.mode-tab'));
+const fangameSelector = $<HTMLDivElement>('fangame-selector');
+const fangameEngine = $<HTMLSpanElement>('fangame-engine');
+const fangameDenomInput = $<HTMLInputElement>('fangame-denom');
+const fangamePreview = $<HTMLParagraphElement>('fangame-preview');
+const btnFangameDownload = $<HTMLButtonElement>('btn-fangame-download');
+const fangameInstallNote = $<HTMLParagraphElement>('fangame-install-note');
+const fangameWarnNote = $<HTMLParagraphElement>('fangame-warn-note');
+const fangameButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.fangame-btn'));
 const romMeta = $<HTMLDListElement>('rom-meta');
 const workerProgressWrap = $<HTMLDivElement>('worker-progress-wrap');
 const workerProgress = $<HTMLProgressElement>('worker-progress');
@@ -206,6 +219,7 @@ let currentPatch: ActivePatch | null = null;
 let activeTab: 'asm' | 'diff' | 'guide' | 'guide-nx' = 'guide';
 type AppMode = 'roms' | 'fangame';
 let activeMode: AppMode = 'roms';
+let activeFangame: FangameId = 'rejuvenation';
 
 // Resilient Web Worker client with adaptive timeout, progress watchdog, AbortSignal & safe error classification
 const workerClient = createWorkerClient(
@@ -1216,12 +1230,45 @@ modeButtons.forEach((btn, idx) => {
   });
 });
 
+const FANGAME_I18N: Record<FangameId, { engine: I18nKey; install: I18nKey; warn: I18nKey | null }> = {
+  rejuvenation: { engine: 'fangame.engineRejuv', install: 'fangame.installRejuv', warn: null },
+  reborn: { engine: 'fangame.engineReborn', install: 'fangame.installReborn', warn: 'fangame.warnReborn' },
+  'infinite-fusion': {
+    engine: 'fangame.engineInfFusion',
+    install: 'fangame.installInfFusion',
+    warn: 'fangame.warnInfFusion',
+  },
+};
+
+function updateFangameView(): void {
+  const keys = FANGAME_I18N[activeFangame];
+  fangameButtons.forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.fangame === activeFangame);
+  });
+  fangameEngine.textContent = tr(keys.engine);
+  fangameInstallNote.textContent = tr(keys.install);
+  if (keys.warn) {
+    fangameWarnNote.textContent = tr(keys.warn);
+    fangameWarnNote.classList.remove('hidden');
+  } else {
+    fangameWarnNote.textContent = '';
+    fangameWarnNote.classList.add('hidden');
+  }
+  const spec = buildFangameShinyMod(activeFangame, Number(fangameDenomInput.value));
+  const denomText = Number.isInteger(spec.actualDenom)
+    ? `1 / ${spec.actualDenom}`
+    : `~1 / ${fmtDecimal(spec.actualDenom, 2)}`;
+  fangamePreview.textContent = `${spec.constantName} = ${spec.threshold} / ${FANGAME_SHINY_SPACE} (${denomText})`;
+}
+
 function applyLocale(locale: Locale, persist = false) {
   currentLocale = locale;
   document.documentElement.lang = locale;
   document.title = t(locale, 'page.title');
   dropzone.setAttribute('aria-label', t(locale, 'rom.dropAria'));
   modeTablist.setAttribute('aria-label', t(locale, 'mode.ariaLabel'));
+  fangameSelector.setAttribute('aria-label', t(locale, 'fangame.selectorAria'));
+  updateFangameView();
   btnLang.textContent = t(locale, 'lang.switch');
   document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
     const key = el.dataset.i18n as I18nKey | undefined;
@@ -1595,28 +1642,29 @@ btnExportIps.addEventListener('click', () => {
   }
 });
 
-const rejuvDenomInput = $<HTMLInputElement>('rejuv-denom');
-const rejuvPreview = $<HTMLParagraphElement>('rejuv-preview');
-const btnRejuvDownload = $<HTMLButtonElement>('btn-rejuv-download');
+fangameButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const raw = btn.dataset.fangame;
+    const next: FangameId =
+      raw === 'reborn' || raw === 'infinite-fusion' ? raw : 'rejuvenation';
+    if (next === activeFangame) return;
+    const prevDefault = FANGAME_CATALOG[activeFangame].defaultDenom;
+    if (Number(fangameDenomInput.value) === prevDefault) {
+      fangameDenomInput.value = String(FANGAME_CATALOG[next].defaultDenom);
+    }
+    activeFangame = next;
+    updateFangameView();
+  });
+});
 
-function updateRejuvPreview(): void {
-  const raw = Number(rejuvDenomInput.value);
-  const spec = buildRejuvShinyMod(raw);
-  const denomText = Number.isInteger(spec.actualDenom)
-    ? `1 / ${spec.actualDenom}`
-    : `~1 / ${spec.actualDenom.toFixed(2)}`;
-  rejuvPreview.textContent = `SHINYPOKEMONCHANCE = ${spec.threshold} / ${REJUV_SHINY_SPACE} (${denomText})`;
-}
-
-rejuvDenomInput.addEventListener('input', updateRejuvPreview);
-btnRejuvDownload.addEventListener('click', () => {
-  const spec = buildRejuvShinyMod(Number(rejuvDenomInput.value));
+fangameDenomInput.addEventListener('input', updateFangameView);
+btnFangameDownload.addEventListener('click', () => {
+  const spec = buildFangameShinyMod(activeFangame, Number(fangameDenomInput.value));
   triggerDownloadBlob(
     new Blob([spec.content], { type: 'text/plain;charset=utf-8' }),
     spec.filename
   );
 });
-updateRejuvPreview();
 
 const savedDenom = Number(safeStorage.get('shinyforge-denom'));
 if (Number.isFinite(savedDenom) && savedDenom >= 1 && savedDenom <= 8192) {

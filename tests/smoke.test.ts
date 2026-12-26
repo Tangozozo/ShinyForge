@@ -60,6 +60,10 @@ test('Smoke WCAG 2.2 & Tabs: tablist, panels, live regions, and safe default che
     assert.match(html, new RegExp(`id="panel-${m}"`), `Panneau #panel-${m} manquant`);
   }
 
+  // Fangame selector covers Rejuvenation, Reborn & Infinite Fusion
+  const fangameIds = Array.from(html.matchAll(/data-fangame="([^"]+)"/g), (m) => m[1]);
+  assert.deepEqual(fangameIds, ['rejuvenation', 'reborn', 'infinite-fusion']);
+
   // Every data-tab button has a matching panel (#tab-<name>)
   const tabNames = Array.from(html.matchAll(/data-tab="([^"]+)"/g), (m) => m[1]);
   assert.deepEqual(tabNames, ['guide', 'guide-nx', 'asm', 'diff']);

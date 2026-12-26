@@ -594,6 +594,10 @@ input:focus-visible,
   margin-bottom: 14px;
 }
 
+.presets-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
 .presets-6 {
   grid-template-columns: repeat(6, 1fr);
 }
@@ -1069,6 +1073,21 @@ button:disabled {
   width: 100%;
   height: 8px;
   accent-color: var(--accent);
+}
+
+@media (max-width: 600px) {
+  .presets-3 {
+    grid-template-columns: 1fr;
+  }
+
+  .presets-3 .preset {
+    border-right: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .presets-3 .preset:last-child {
+    border-bottom: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
